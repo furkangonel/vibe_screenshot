@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026.12.2
+
+- Updated the transitive `cross-spawn` dependency to the patched 7.1.2 release, resolving GHSA-ghv9-86vm-4v8m and restoring the release dependency audit.
+- Refined the studio, project library, inspectors, dialogs and control spacing with a softer native visual language.
+- Added drag-and-drop layer ordering with insertion guides, keyboard ordering, and layer copy/paste with translated text.
+- Added a searchable typeface chooser with 50 font options and previews of locally installed fonts.
+- Added independent color, gradient and image backgrounds for each screenshot, with shared styles and reset controls.
+- Added editable HEX colors, aspect-ratio locks, image-frame fitting and consistent selection geometry.
+- Improved precise file-drop feedback, finite alignment guides and repeated equal-gap snapping.
+- Fixed disabling language-specific text size and position overrides.
+- Added MCP asset registration, screenshot background editing and atomic batches of up to 200 operations with one undo/save and revision checks.
+- Deduplicated images in IndexedDB and shared immutable image data during editing and duplication to reduce bulk-edit overhead.
+- Bounded MCP queue and incoming payload memory while keeping lightweight reads responsive during writes and exports.
+- Expanded browser, storage-upgrade, bulk-edit and packaged desktop/MCP regression coverage.
+
+Existing version-2 libraries upgrade to version 3 without changing project IDs or embedded images. Portable project exports continue to include image data. Installers remain unsigned; macOS builds are not notarized.
+
+The earlier `v2026.12.1` tag did not produce a published release because its dependency audit failed. This release includes the complete editor and MCP improvements prepared there.
+
 ## 2026.12.1
 
 - Refined the studio, project library, inspectors, dialogs and control spacing with a softer native visual language.

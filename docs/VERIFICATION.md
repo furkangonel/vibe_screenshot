@@ -1,6 +1,6 @@
 # Verification
 
-## Release 2026.12.1
+## Release 2026.12.2
 
 Local validation covers 76 unit tests and 32 browser tests, plus the actual macOS application package. New coverage checks independent page backgrounds and exported pixels, native text clipboard handling, layer insertion and undo, language-layout resets, deduplicated assets, version-2 library upgrades, 200-operation atomic batches, and responsive reads while the write queue is full. Packaged MCP checks also exercise reusable images, bounded image responses, one-step batch undo/redo, and all export formats.
 
