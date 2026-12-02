@@ -6,10 +6,12 @@ export default function FileDrop({
   children,
   onFiles,
   label,
+  showHint = true,
 }: {
   children: ReactNode;
   onFiles: (files: File[]) => void;
   label?: string;
+  showHint?: boolean;
 }) {
   const [over, setOver] = useState(false);
   useEffect(() => {
@@ -27,7 +29,7 @@ export default function FileDrop({
   const { t } = useI18n();
   return (
     <div
-      className={`file-drop ${over ? 'is-drag-over' : ''}`}
+      className={`file-drop ${over && showHint ? 'is-drag-over' : ''}`}
       aria-label={label}
       onDragOver={(event) => {
         if (hasFiles(event)) {
@@ -49,7 +51,7 @@ export default function FileDrop({
       }}
     >
       {children}
-      {over && <div className="file-drop-hint">{t('Drop files here')}</div>}
+      {over && showHint && <div className="file-drop-hint">{t('Drop files here')}</div>}
     </div>
   );
 }

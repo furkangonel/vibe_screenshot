@@ -36,3 +36,17 @@ describe('precise smart guides', () => {
     expect(snapPosition(box, refs, 1000, 1800, 0, 5).dx).toBe(0);
   });
 });
+
+it('extends an existing equal gap and draws finite peer alignment guides', () => {
+  const refs = [
+    { id: 'a', x: 100, y: 300, width: 100, height: 100 },
+    { id: 'b', x: 250, y: 300, width: 100, height: 100 },
+  ];
+  expect(snapSpacing({ x: 403, y: 300, width: 100, height: 100 }, refs, 5).x).toMatchObject({
+    delta: -3,
+    gap: 50,
+  });
+  const result = snapPosition({ x: 102, y: 600, width: 100, height: 100 }, refs, 1000, 1800, 0, 5);
+  expect(result.dx).toBe(-2);
+  expect(result.guides.filter((g) => g.kind === 'align')[0].points).toEqual([100, 300, 100, 700]);
+});

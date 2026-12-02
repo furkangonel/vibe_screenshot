@@ -26,6 +26,19 @@ function createMcpService({
     error = '',
     queue = Promise.resolve();
   let recent = [];
+  let receivingBytes = 0;
+  let pendingCount = 0,
+    pendingBytes = 0;
+  const immediateReads = new Set([
+    'app_status',
+    'projects_list',
+    'presets_list',
+    'devices_list',
+    'locales_list',
+    'documents_list',
+    'layers_list',
+    'localizations_get',
+  ]);
   const controllers = new Set();
   async function atomic(file, data) {
     await fs.mkdir(path.dirname(file), { recursive: true });
@@ -44,6 +57,8 @@ function createMcpService({
       version: VERSION,
       toolCount: tools.length,
       recent,
+      pendingCount,
+      pendingBytes,
       tools: tools.map(([name, description, , readOnly = false]) => ({ name, description, readOnly })),
     };
   }
@@ -93,7 +108,27 @@ function createMcpService({
         return { isError: true, content: [{ type: 'text', text: e.message }] };
       }
     };
-    const next = queue.then(invoke, invoke);
+    // Health/catalog reads remain responsive while large writes or exports drain.
+    if (immediateReads.has(name)) return invoke();
+    const bytes = Buffer.byteLength(JSON.stringify(args));
+    if (pendingCount >= 16 || pendingBytes + bytes > 64_000_000)
+      return {
+        isError: true,
+        content: [
+          {
+            type: 'text',
+            text: 'The studio queue is full. Wait for pending edits, then use batch_apply and asset_register for bulk work.',
+          },
+        ],
+      };
+    pendingCount++;
+    pendingBytes += bytes;
+    changed();
+    const next = queue.then(invoke, invoke).finally(() => {
+      pendingCount--;
+      pendingBytes -= bytes;
+      changed();
+    });
     queue = next.catch(() => {});
     return next;
   }
@@ -102,7 +137,7 @@ function createMcpService({
       { name: 'vibe-screenshots', version: VERSION },
       {
         instructions:
-          'Vibe Screenshots controls the open local desktop studio. Call projects_list and presets_list first. IDs are stable. All positions are canvas pixels; page indices start at zero. Write operations preserve omitted fields and use the app save/undo flow. No shell or arbitrary filesystem tools are available. Create a project before editing. Preview before export. MCP must be enabled in Settings and the app must be open.',
+          'Vibe Screenshots controls the open local desktop studio. Call projects_list and presets_list first. IDs are stable. All positions are canvas pixels; page indices start at zero. Write operations preserve omitted fields and use the app save/undo flow. For bulk edits, register each large image once with asset_register, then use batch_apply (up to 200 edits, one atomic save/undo). Prefer asset references to embedded-image reads. No shell or arbitrary filesystem tools are available. Create a project before editing. Preview before export. MCP must be enabled in Settings and the app must be open.',
       },
     );
     for (const [name, description, inputSchema, readOnly = false, destructive = false] of tools)
@@ -188,6 +223,11 @@ function createMcpService({
     try {
       for await (const chunk of req) {
         size += chunk.length;
+        receivingBytes += chunk.length;
+        if (receivingBytes > 64_000_000) {
+          deny(503, 'Incoming payload budget exceeded. Wait for pending calls, then retry.');
+          return;
+        }
         if (size > 32_000_000) {
           deny(413, 'Request too large.');
           return;
@@ -211,6 +251,8 @@ function createMcpService({
     } catch (e) {
       if (!res.headersSent) deny(400, e instanceof SyntaxError ? 'Invalid JSON.' : 'Invalid MCP request.');
       else res.end();
+    } finally {
+      receivingBytes -= size;
     }
   }
   async function stop() {
@@ -230,7 +272,8 @@ function createMcpService({
     });
     server.requestTimeout = 125_000;
     server.headersTimeout = 10_000;
-    server.maxConnections = 16;
+    // Leave room for health/catalog reads even when all write slots are occupied.
+    server.maxConnections = 64;
     try {
       await new Promise((resolve, reject) => {
         server.once('error', reject);

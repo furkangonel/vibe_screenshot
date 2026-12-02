@@ -7,6 +7,8 @@ export type McpStatus = {
   exportsFolder: string;
   version: string;
   toolCount: number;
+  pendingCount: number;
+  pendingBytes: number;
   tools: { name: string; description: string; readOnly: boolean }[];
   recent: { name: string; ok: boolean; time: string; duration: number }[];
 };

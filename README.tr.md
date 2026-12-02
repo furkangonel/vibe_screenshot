@@ -17,7 +17,7 @@ _Buradaki tüm ekranlar, dokümantasyon için hazırlanan kurgusal Daylight uygu
 - 28 içerik dili; dile özel metin konumu ve cihaz ekranı. İçerik dilinden bağımsız Türkçe / İngilizce arayüz.
 - Telefon, tablet, Android ve katlanabilir konsept çerçeveleri; renk, yön, ekran yerleşimi ve geri alınabilen kırpma.
 - Tek PNG, seçili diller ve boyutlar için ZIP ve görselleri içinde taşıyan proje dosyaları.
-- Masaüstünde MCP ve yerel agent bağlantıları. Proje, katman, çeviri, önizleme ve dışa aktarma için 34 araç.
+- Masaüstünde MCP ve yerel agent bağlantıları. Proje, katman, çeviri, önizleme ve dışa aktarma için 37 araç.
 
 Android dikey boyutları telefon için **1080 × 1920**, 7 inç tablet için **1440 × 2560**, 10 inç tablet için **2160 × 3840**. Yatay karşılıkları da var. Mevcut projelere Çıktı menüsünden yeni Android tuvali eklenebilir. Tüm boyutlar [İngilizce README’de](README.md#screenshot-presets) listelenir. Mağaza kurallarını göndermeden önce kontrol et; Android boyutları çalışma ön ayarlarıdır.
 

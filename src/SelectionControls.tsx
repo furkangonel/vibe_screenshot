@@ -1,3 +1,4 @@
+import { keepsAspectRatio } from './geometry';
 import Konva from 'konva';
 import { Lock } from 'lucide-react';
 import { useLayoutEffect, useRef, type RefObject } from 'react';
@@ -72,14 +73,14 @@ export function SelectionFrame({ stageRef, selected, zoom }: Props) {
       borderStroke="#007aff"
       borderStrokeWidth={1.15}
       borderDash={selected?.locked ? [4, 3] : []}
-      enabledAnchors={selected?.type === 'device' || compact ? corners : allAnchors}
+      enabledAnchors={(selected && keepsAspectRatio(selected)) || compact ? corners : allAnchors}
       resizeEnabled={Boolean(selected?.visible && !selected.locked)}
       rotateEnabled={Boolean(selected?.visible && !selected.locked)}
       rotateAnchorOffset={24}
       rotateAnchorCursor="grab"
       rotationSnaps={[0, 90, 180, 270]}
       rotationSnapTolerance={4}
-      keepRatio={selected?.type === 'device'}
+      keepRatio={selected ? keepsAspectRatio(selected) : false}
       flipEnabled={false}
       ignoreStroke
       listening={Boolean(selected?.visible && !selected.locked)}

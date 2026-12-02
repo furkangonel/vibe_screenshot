@@ -1,8 +1,10 @@
 # Verification
 
-## Release 2026.11.1
+## Release 2026.12.1
 
-The local verification environment is macOS arm64 with Node.js 24.21.0. CI uses the version in `.nvmrc`. Verification is reproducible with the commands in the root README.
+Local validation covers 76 unit tests and 32 browser tests, plus the actual macOS application package. New coverage checks independent page backgrounds and exported pixels, native text clipboard handling, layer insertion and undo, language-layout resets, deduplicated assets, version-2 library upgrades, 200-operation atomic batches, and responsive reads while the write queue is full. Packaged MCP checks also exercise reusable images, bounded image responses, one-step batch undo/redo, and all export formats.
+
+The local verification environment is macOS with the installed Node.js runtime; packaged application tests run on macOS arm64. CI uses the version in `.nvmrc`. Verification is reproducible with the commands in the root README.
 
 Coverage includes project validation and legacy migration; serialized IndexedDB saves; localized copy and geometry; Android portrait/landscape output; screen masks and cropped device pixels; selection, layer ordering and screenshot reordering; alignment and equal-gap geometry; independent panels and remembered settings; opaque PNG and ZIP exports; and cancellation.
 

@@ -120,5 +120,27 @@ export function moveScreenshot(document: LayoutDocument, from: number, to: numbe
       return src ? [[String(index), src]] : [];
     }),
   );
-  return { ...document, layers, background: { ...document.background, pageImages } };
+  const pageOverrides = Object.fromEntries(
+    order.flatMap((old, index) => {
+      const value = document.background.pageOverrides?.[String(old)];
+      return value ? [[String(index), value]] : [];
+    }),
+  );
+  return { ...document, layers, background: { ...document.background, pageImages, pageOverrides } };
+}
+
+/** Panel order is top-to-bottom; the artwork stack is stored back-to-front. */
+export function moveLayer(
+  document: LayoutDocument,
+  sourceId: string,
+  targetId: string,
+  edge: 'before' | 'after',
+): LayoutDocument {
+  if (sourceId === targetId) return document;
+  const source = document.layers.find((l) => l.id === sourceId);
+  if (!source || !document.layers.some((l) => l.id === targetId)) return document;
+  const layers = document.layers.filter((l) => l.id !== sourceId);
+  const target = layers.findIndex((l) => l.id === targetId);
+  layers.splice(target + (edge === 'before' ? 1 : 0), 0, source);
+  return { ...document, layers };
 }

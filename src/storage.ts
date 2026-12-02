@@ -1,15 +1,19 @@
+import { ASSET_PREFIX, dehydrateAssets, mapStrings, rememberAsset } from './assets';
 import type { ScreenshotProject } from './types';
 import { createId } from './id';
 
 const DB_NAME = 'vibe-screenshots-db';
 const STORE = 'library';
+const ASSETS = 'assets';
 export type ProjectEntry = { id: string; project: ScreenshotProject; persisted: boolean };
 let pending: Promise<unknown> = Promise.resolve();
 
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 2);
+    const request = indexedDB.open(DB_NAME, 3);
     request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains(ASSETS))
+        request.result.createObjectStore(ASSETS, { keyPath: 'id' });
       if (!request.result.objectStoreNames.contains(STORE))
         request.result.createObjectStore(STORE, { keyPath: 'id' });
     };
@@ -60,7 +64,15 @@ export async function loadLibrary(): Promise<ProjectEntry[]> {
   } finally {
     db.close();
   }
-  return transaction('readonly', (store) => store.getAll());
+  const entries = await transaction<ProjectEntry[]>('readonly', (store) => store.getAll());
+  const ids = new Set<string>();
+  for (const entry of entries)
+    mapStrings(entry, (text) => {
+      if (text.startsWith(ASSET_PREFIX)) ids.add(text);
+      return text;
+    });
+  const assets = await readAssets([...ids]);
+  return entries.map((entry) => mapStrings(entry, (text) => assets.get(text) ?? text));
 }
 
 function enqueue(operation: () => Promise<unknown>) {
@@ -69,7 +81,92 @@ function enqueue(operation: () => Promise<unknown>) {
   return next.then(() => undefined);
 }
 export function saveEntry(entry: ProjectEntry) {
-  return enqueue(() => transaction('readwrite', (store) => store.put({ ...entry, persisted: true })));
+  return enqueue(async () => {
+    const packed = await dehydrateAssets({ ...entry, persisted: true });
+    const db = await openDatabase();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction([STORE, ASSETS], 'readwrite');
+        const assets = tx.objectStore(ASSETS);
+        // A single atomic transaction ensures no project can reference a missing image.
+        for (const asset of packed.assets) {
+          const request = assets.getKey(asset.id);
+          request.onsuccess = () => {
+            if (request.result === undefined) assets.put(asset);
+          };
+        }
+        tx.objectStore(STORE).put(packed.value);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+      });
+    } finally {
+      db.close();
+    }
+  });
+}
+
+async function readAssets(ids: string[]) {
+  const db = await openDatabase();
+  try {
+    return await new Promise<Map<string, string>>((resolve, reject) => {
+      const tx = db.transaction(ASSETS, 'readonly'),
+        result = new Map<string, string>();
+      for (const id of ids) {
+        const request = tx.objectStore(ASSETS).get(id);
+        request.onsuccess = () => {
+          if (request.result) {
+            result.set(id, request.result.data);
+            rememberAsset(request.result.data, id);
+          }
+        };
+      }
+      tx.oncomplete = () => {
+        if (result.size !== ids.length) reject(new Error('A saved image is missing.'));
+        else resolve(result);
+      };
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+export async function registerAsset(image: string) {
+  if (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=\r\n]+$/.test(image) || image.length > 28_000_000)
+    throw new Error('Choose a PNG, JPEG or WebP image.');
+  const packed = await dehydrateAssets(image),
+    asset = packed.assets[0];
+  await enqueue(async () => {
+    const db = await openDatabase();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(ASSETS, 'readwrite');
+        tx.objectStore(ASSETS).put(asset);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+      });
+    } finally {
+      db.close();
+    }
+  });
+  return {
+    assetId: asset.id,
+    bytes:
+      Math.floor(((image.length - image.indexOf(',') - 1) * 3) / 4) -
+      (image.endsWith('==') ? 2 : image.endsWith('=') ? 1 : 0),
+  };
+}
+export async function resolveAssetReferences<T>(value: T): Promise<T> {
+  const ids = new Set<string>();
+  mapStrings(value, (text) => {
+    if (text.startsWith(ASSET_PREFIX)) ids.add(text);
+    return text;
+  });
+  if (!ids.size) return value;
+  const assets = await readAssets([...ids]);
+  return mapStrings(value, (text) => assets.get(text) ?? text);
 }
 export function deleteEntry(id: string) {
   return enqueue(() => transaction('readwrite', (store) => store.delete(id)));

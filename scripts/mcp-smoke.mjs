@@ -87,7 +87,7 @@ try {
       requestInit: { headers: { Authorization: `Bearer ${connection.token}` } },
     }),
   );
-  expect((await client.listTools()).tools).toHaveLength(34);
+  expect((await client.listTools()).tools).toHaveLength(37);
   await page.evaluate(() => {
     window.vibeTestAnimationFrame = window.requestAnimationFrame;
     window.requestAnimationFrame = () => 0;
@@ -123,6 +123,65 @@ try {
     name: 'layer_update',
     arguments: { projectId, documentId, layerId, locale: 'tr', patch: { fontSize: 62 } },
   });
+  // One registered image may be reused throughout a large transaction without
+  // transporting or storing its bytes once per operation.
+  const sourceImage = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 768;
+    canvas.height = 768;
+    const ctx = canvas.getContext('2d');
+    const pixels = ctx.createImageData(768, 768);
+    let seed = 123456789;
+    for (let i = 0; i < pixels.data.length; i += 4) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      pixels.data[i] = seed & 255;
+      pixels.data[i + 1] = (seed >>> 8) & 255;
+      pixels.data[i + 2] = (seed >>> 16) & 255;
+      pixels.data[i + 3] = 255;
+    }
+    ctx.putImageData(pixels, 0, 0);
+    return canvas.toDataURL();
+  });
+  const { assetId } = text(
+    await client.callTool({ name: 'asset_register', arguments: { projectId, image: sourceImage } }),
+  );
+  const operations = [
+    ...documents.slice(0, 9).map((document) => ({
+      method: 'background_update',
+      args: { documentId: document.id, patch: { type: 'image', imageSrc: assetId } },
+    })),
+    ...Array.from({ length: 200 - Math.min(9, documents.length) }, (_, index) => ({
+      method: 'layer_add',
+      args: {
+        documentId,
+        type: 'shape',
+        properties: { name: `Batch ${index}`, visible: false, width: 20, height: 20 },
+      },
+    })),
+  ];
+  const revision = text(await client.callTool({ name: 'project_get', arguments: { projectId } })).updatedAt;
+  const batch = text(
+    await client.callTool({
+      name: 'batch_apply',
+      arguments: { projectId, expectedUpdatedAt: revision, operations },
+    }),
+  );
+  expect(batch.count).toBe(200);
+  expect(batch.saved).toBe(true);
+  const compact = text(await client.callTool({ name: 'project_get', arguments: { projectId } }));
+  expect(compact.documents[0].background.imageSrc).toBe(assetId);
+  expect(
+    (await client.callTool({ name: 'project_get', arguments: { projectId, includeImages: true } })).isError,
+  ).toBe(true);
+  await client.callTool({ name: 'history_undo', arguments: {} });
+  expect(
+    text(await client.callTool({ name: 'layers_list', arguments: { projectId, documentId } })),
+  ).toHaveLength(1);
+  await client.callTool({ name: 'history_redo', arguments: {} });
+  expect(
+    text(await client.callTool({ name: 'layers_list', arguments: { projectId, documentId } })),
+  ).toHaveLength(1 + 200 - Math.min(9, documents.length));
+  console.log('MCP check: 200 edits, one undo/redo, reusable assets and bounded image reads passed.');
   const image = await client.callTool({
     name: 'preview_render',
     arguments: { projectId, documentId, locale: 'en-US' },
@@ -194,7 +253,7 @@ try {
   expect(nextConnection.enabled).toBe(true);
   expect(errors).toEqual([]);
   console.log(
-    'PASS: packaged MCP, 34 tools, project editing, translated layout, PNG/ZIP/project exports, generated stdio connection, config backups, disabling and relaunch persistence.',
+    'PASS: packaged MCP, 37 tools, project editing, translated layout, PNG/ZIP/project exports, generated stdio connection, config backups, disabling and relaunch persistence.',
   );
 } finally {
   if (stdio) await stdio.close();

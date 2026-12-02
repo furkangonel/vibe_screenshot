@@ -1,3 +1,6 @@
+import { cloneLayer, cloneProject } from './projectCloning';
+import { changeBackground, resetPageBackground } from './background';
+import { mapStrings } from './assets';
 import { createId } from './id';
 import { createOutputDocument } from './defaultProject';
 import { getDevice } from './devices';
@@ -10,13 +13,12 @@ import { updateTextLayerForLocale } from './layerUtils';
 import type { DeviceLayer, EditorLayer, ScreenshotProject, TextLayer } from './types';
 
 type Args = Record<string, unknown>;
-export function withoutImages<T>(value: T): T {
-  return JSON.parse(
-    JSON.stringify(value, (_key, item) =>
-      typeof item === 'string' && item.startsWith('data:image/') ? '[embedded image omitted]' : item,
-    ),
+export function withoutImages<T>(value: T, identify?: (image: string) => string | undefined): T {
+  return mapStrings(value, (text) =>
+    text.startsWith('data:image/') ? (identify?.(text) ?? '[embedded image omitted]') : text,
   );
 }
+
 function safePatch(value: unknown): Args {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Expected an object.');
   const patch = value as Args;
@@ -28,8 +30,8 @@ function only(patch: Args, allowed: string[]) {
   if (Object.keys(patch).some((k) => !allowed.includes(k)))
     throw new Error(`Allowed properties: ${allowed.join(', ')}`);
 }
-export function applyAutomation(original: ScreenshotProject, method: string, args: Args) {
-  const project = structuredClone(original);
+function mutateAutomation(project: ScreenshotProject, method: string, args: Args) {
+  const original = project;
   let result: unknown = { updated: true };
   if (method === 'project_update') {
     for (const key of ['name', 'notes', 'defaultLocale'] as const)
@@ -66,10 +68,20 @@ export function applyAutomation(original: ScreenshotProject, method: string, arg
     const document = project.documents.find((d) => d.id === args.documentId);
     if (!document) throw new Error('Canvas ID was not found in this project.');
     if (method === 'document_update') {
-      const patch = safePatch(args.patch);
+      const patch = { ...safePatch(args.patch) };
       only(patch, ['name', 'pageCount', 'enabled', 'background']);
       if (patch.background) patch.background = { ...document.background, ...safePatch(patch.background) };
       Object.assign(document, patch);
+    } else if (method === 'background_update') {
+      const page = args.page === undefined ? null : Number(args.page);
+      if (page !== null && (!Number.isInteger(page) || page < 0 || page >= document.pageCount))
+        throw new Error('Invalid screenshot index.');
+      const patch = safePatch(args.patch ?? {});
+      only(patch, ['type', 'color', 'color2', 'angle', 'imageSrc', 'imageFit', 'imageOpacity']);
+      if (args.reset === true && page === null) throw new Error('Choose a screenshot to reset.');
+      const changed =
+        args.reset === true ? resetPageBackground(document, page!) : changeBackground(document, page, patch);
+      project.documents = project.documents.map((d) => (d.id === document.id ? changed : d));
     } else if (method === 'screenshots_reorder') {
       const from = Number(args.from),
         to = Number(args.to);
@@ -149,7 +161,13 @@ export function applyAutomation(original: ScreenshotProject, method: string, arg
       if (method === 'layer_update') {
         const patch = safePatch(args.patch);
         if (['id', 'type'].some((k) => k in patch)) throw new Error('Layer ID and type cannot change.');
-        if (args.locale) {
+        if (args.resetLocale === true) {
+          if (layer.type !== 'text' || typeof args.locale !== 'string')
+            throw new Error('Choose a text locale to reset.');
+          const localeOverrides = { ...layer.localeOverrides };
+          delete localeOverrides[args.locale];
+          document.layers[index] = { ...layer, localeOverrides };
+        } else if (args.locale) {
           if (layer.type !== 'text' || !project.locales.some((l) => l.code === args.locale))
             throw new Error('Choose a text layer and an enabled content language.');
           only(patch, ['x', 'y', 'width', 'height', 'fontSize', 'lineHeight', 'letterSpacing']);
@@ -162,7 +180,7 @@ export function applyAutomation(original: ScreenshotProject, method: string, arg
         } else document.layers[index] = { ...layer, ...patch } as EditorLayer;
       } else if (method === 'layer_duplicate') {
         const clone = {
-          ...structuredClone(layer),
+          ...cloneLayer(layer),
           id: createId(layer.type),
           name: `${layer.name} copy`,
           x: layer.x + 24,
@@ -196,7 +214,66 @@ export function applyAutomation(original: ScreenshotProject, method: string, arg
       } else throw new Error('Unknown studio action.');
     }
   }
-  // Use the same strict boundary as imported projects. Invalid patches never reach storage.
+  return result;
+}
+
+const BATCH_METHODS = new Set([
+  'project_update',
+  'document_add',
+  'document_update',
+  'background_update',
+  'screenshots_reorder',
+  'layer_add',
+  'layer_update',
+  'layer_duplicate',
+  'layer_remove',
+  'layer_reorder',
+  'device_set_screen',
+  'device_orient',
+  'device_crop',
+  'localizations_set',
+  'locales_set',
+]);
+export function applyAutomation(original: ScreenshotProject, method: string, args: Args) {
+  if (args.expectedUpdatedAt !== undefined && args.expectedUpdatedAt !== original.updatedAt)
+    throw new Error('Project changed. Read its current revision before editing.');
+  const project = cloneProject(original);
+  let result: unknown;
+  if (method === 'batch_apply') {
+    if (!Array.isArray(args.operations) || args.operations.length === 0 || args.operations.length > 200)
+      throw new Error('A batch needs 1–200 operations.');
+    const refs = new Map<string, Args>();
+    const resolve = (value: unknown): unknown => {
+      if (typeof value === 'string' && value.startsWith('$ref.')) {
+        const [, alias, key] = value.split('.');
+        const reference = refs.get(alias)?.[key];
+        if (reference === undefined) throw new Error('Unknown batch reference: ' + value);
+        return reference;
+      }
+      if (Array.isArray(value)) return value.map(resolve);
+      if (value && typeof value === 'object')
+        return Object.fromEntries(
+          Object.entries(safePatch(value)).map(([key, item]) => [key, resolve(item)]),
+        );
+      return value;
+    };
+    const results = [];
+    for (const [index, raw] of args.operations.entries()) {
+      const op = safePatch(raw);
+      if (!BATCH_METHODS.has(String(op.method)))
+        throw new Error(`Operation ${index + 1}: unsupported batch method.`);
+      if (
+        op.ref !== undefined &&
+        (typeof op.ref !== 'string' || !/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/.test(op.ref) || refs.has(op.ref))
+      )
+        throw new Error('Use a unique reference name.');
+      const value = mutateAutomation(project, String(op.method), resolve(safePatch(op.args)) as Args);
+      results.push(value);
+      if (typeof op.ref === 'string') refs.set(op.ref, value as Args);
+    }
+    result = { results, count: results.length };
+  } else result = mutateAutomation(project, method, args);
+  // Validate the complete transaction once. Failure never commits a partial edit.
   parseProject(project);
   if (project.documents.some((d) => d.pageCount > getPreset(d.presetId).maxPages))
     throw new Error('Too many screenshots.');

@@ -103,3 +103,32 @@ Mutations are validated before they reach the workspace. Omitted fields are pres
 - **Invalid layer or canvas:** fetch IDs again. Preset geometry and project schema are validated; unknown IDs, remote image URLs, and invalid page counts are rejected.
 
 Protocol and client references: [MCP TypeScript SDK](https://ts.sdk.modelcontextprotocol.io/server), [Codex MCP](https://developers.openai.com/codex/mcp), [Claude Code MCP](https://code.claude.com/docs/en/mcp), [Cursor MCP](https://docs.cursor.com/context/model-context-protocol), [VS Code MCP](https://code.visualstudio.com/docs/agent-customization/mcp-servers).
+
+## Bulk editing
+
+Use `asset_register` once per PNG, JPEG or WebP. Reuse its `assetId` wherever an image data URI is accepted, including `device_set_screen` and patches in `batch_apply`. Ordinary reads return reusable IDs for cached assets; `project_get(includeImages: true)` refuses image payloads above 8 MB. Use `export_project` for a portable file containing all original image data.
+
+`batch_apply` accepts 1–200 operations against one project. It validates the completed transaction, commits once, creates one undo entry, and flushes once. An invalid operation discards the entire batch. Supply `expectedUpdatedAt` from `project_get` to reject an edit based on a stale project. The result contains the committed `revision`.
+
+An operation may have a unique `ref` name. Later operations can reference `$ref.name.layerId` or `$ref.name.documentId` to use an ID created earlier in that batch:
+
+```json
+{
+  "projectId": "project-id",
+  "operations": [
+    {
+      "method": "layer_add",
+      "ref": "badge",
+      "args": { "documentId": "canvas-id", "type": "shape", "properties": { "fill": "#007AFF" } }
+    },
+    {
+      "method": "layer_update",
+      "args": { "documentId": "canvas-id", "layerId": "$ref.badge.layerId", "patch": { "x": 160, "y": 240 } }
+    }
+  ]
+}
+```
+
+`background_update` takes an optional zero-based `page`. Omit it to edit the shared style; include it to create a complete independent page style. Use `reset: true` with a page to return it to the shared style. `layer_update` supports `locale` plus `resetLocale: true` and an empty patch to remove that language's text layout override.
+
+Pending work is bounded to 16 requests and 64 MB of arguments. Health, catalog and lightweight layer reads remain available during long exports. If the queue is full, await outstanding calls, then submit smaller batches. Images are deduplicated in local storage, so moving a layer does not rewrite its image bytes. Portable project exports still embed images.

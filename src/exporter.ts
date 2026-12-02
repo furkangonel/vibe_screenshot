@@ -1,3 +1,4 @@
+import { pageBackground } from './background';
 import { deviceLayout, traceDeviceDisplay } from './deviceLayout';
 import { drawDeviceScreen } from './deviceScreen';
 import { getDevice, getDeviceColor } from './devices';
@@ -357,7 +358,13 @@ export async function renderPage(
   const ctx = canvas.getContext('2d', { alpha: false });
   if (!ctx) throw new Error('Canvas could not be created.');
   ctx.scale(canvas.width / document.width, canvas.height / document.height);
-  await fillBackground(ctx, document.background, document.width, document.height, pageIndex);
+  await fillBackground(
+    ctx,
+    pageBackground(document.background, pageIndex),
+    document.width,
+    document.height,
+    pageIndex,
+  );
   const offset = pageIndex * document.width;
   for (const layer of document.layers) {
     if (layer.clipPage !== undefined && layer.clipPage !== pageIndex) continue;

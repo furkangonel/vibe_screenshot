@@ -28,6 +28,7 @@ export type Background = {
   imageFit?: 'cover' | 'contain' | 'fill';
   imageOpacity?: number;
   pageImages?: Record<string, string>;
+  pageOverrides?: Record<string, Omit<Background, 'pageImages' | 'pageOverrides'>>;
 };
 
 export type LocaleTextStyle = {
@@ -52,6 +53,7 @@ export type LayerBase = {
   visible: boolean;
   locked: boolean;
   clipPage?: number;
+  lockAspectRatio?: boolean;
 };
 
 export type TextLayer = LayerBase & {

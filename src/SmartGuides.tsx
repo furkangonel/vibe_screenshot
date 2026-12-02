@@ -1,3 +1,4 @@
+import { keepsAspectRatio } from './geometry';
 import Konva from 'konva';
 import { useEffect, useRef, type RefObject } from 'react';
 import { Group } from 'react-konva';
@@ -28,11 +29,17 @@ export default function SmartGuides({
     const stage = stageRef.current,
       group = groupRef.current;
     if (!stage || !group || !enabled) return;
+    let signature = '';
     function clear() {
+      if (!signature) return;
+      signature = '';
       group!.destroyChildren();
       group!.getLayer()?.batchDraw();
     }
     function draw(guides: Guide[]) {
+      const next = JSON.stringify(guides);
+      if (signature === next) return;
+      signature = next;
       group!.destroyChildren();
       for (const guide of guides) {
         const color = guide.kind === 'size' ? '#9b57d3' : guide.kind === 'spacing' ? '#d4519b' : '#008bda';
@@ -134,7 +141,7 @@ export default function SmartGuides({
         const sizes = peers
           .filter((l) => Math.abs(l.rotation - layer.rotation) < 0.1)
           .map((l) => ({ x: l.x, y: l.y, width: l.width, height: l.height, id: l.id }));
-        let result = snapSize(width, height, sizes, tolerance, layer.type === 'device');
+        let result = snapSize(width, height, sizes, tolerance, keepsAspectRatio(layer));
         // Edge handles change one dimension. Keep the untouched dimension intact.
         if (anchor === 'top-center' || anchor === 'bottom-center')
           result = { ...result, width, matches: result.matches.filter((m) => m.axis === 'height') };

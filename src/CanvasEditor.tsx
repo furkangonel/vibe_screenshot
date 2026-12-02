@@ -1,3 +1,6 @@
+import { locateDrop, type DropTarget } from './dropTarget';
+import { pageBackground } from './background';
+import { keepsAspectRatio } from './geometry';
 import Konva from 'konva';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Circle, Group, Image as KonvaImage, Layer, Line, Rect, Stage, Text } from 'react-konva';
@@ -153,7 +156,7 @@ function CommonNode({
   children,
   onSelect,
   onChange,
-  keepRatio,
+  keepRatio = keepsAspectRatio(layer),
 }: {
   layer: EditorLayer;
   children: React.ReactNode;
@@ -393,8 +396,8 @@ function DeviceContent({
 }
 
 function BackgroundPage({ document, index }: { document: LayoutDocument; index: number }) {
-  const background = document.background;
-  const src = background.pageImages?.[String(index)] || background.imageSrc || '';
+  const background = pageBackground(document.background, index);
+  const src = background.imageSrc || '';
   const image = useAsset(background.type === 'image' ? src : '');
   const fit = background.imageFit ?? 'cover';
   const crop = image ? imageCrop(image, document.width, document.height, fit) : undefined;
@@ -410,16 +413,27 @@ function BackgroundPage({ document, index }: { document: LayoutDocument; index: 
       height,
     };
   }
+  const radians = (background.angle * Math.PI) / 180;
+  const cx = document.width / 2,
+    cy = document.height / 2;
+  const length = Math.abs(document.width * Math.cos(radians)) + Math.abs(document.height * Math.sin(radians));
+  const dx = (Math.cos(radians) * length) / 2,
+    dy = (Math.sin(radians) * length) / 2;
   return (
     <>
       <Rect
         x={index * document.width}
         width={document.width}
         height={document.height}
-        fill={background.color}
+        fill={background.type === 'linear' ? undefined : background.color}
+        fillLinearGradientStartPoint={background.type === 'linear' ? { x: cx - dx, y: cy - dy } : undefined}
+        fillLinearGradientEndPoint={background.type === 'linear' ? { x: cx + dx, y: cy + dy } : undefined}
+        fillLinearGradientColorStops={
+          background.type === 'linear' ? [0, background.color, 1, background.color2] : undefined
+        }
         listening={false}
       />
-      {image && (
+      {background.type === 'image' && image && (
         <KonvaImage
           image={image}
           {...imageProps}
@@ -480,7 +494,29 @@ export default function CanvasEditor({
 }: Props) {
   const stageRef = useRef<Konva.Stage>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const [dropOver, setDropOver] = useState(false);
+  const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
+  const dropAt = (clientX: number, clientY: number) => {
+    const stage = stageRef.current;
+    if (!stage) return null;
+    const rect = stage.container().getBoundingClientRect();
+    return locateDrop(
+      document,
+      locale,
+      (clientX - rect.left - SELECTION_PADDING) / zoom,
+      (clientY - rect.top - SELECTION_PADDING) / zoom,
+    );
+  };
+  useEffect(() => {
+    const clear = () => setDropTarget(null);
+    window.addEventListener('drop', clear);
+    window.addEventListener('dragend', clear);
+    window.addEventListener('blur', clear);
+    return () => {
+      window.removeEventListener('drop', clear);
+      window.removeEventListener('dragend', clear);
+      window.removeEventListener('blur', clear);
+    };
+  }, []);
   const { t } = useI18n();
   const width = document.width * document.pageCount;
   useEffect(() => {
@@ -498,55 +534,36 @@ export default function CanvasEditor({
     () => Math.max(0.5, Math.min(3, zoom * (window.devicePixelRatio || 1) * 1.5)),
     [zoom],
   );
-  const backgroundPoints = useMemo(() => {
-    const radians = (document.background.angle * Math.PI) / 180;
-    const cx = document.width / 2;
-    const cy = document.height / 2;
-    const length =
-      Math.abs(document.width * Math.cos(radians)) + Math.abs(document.height * Math.sin(radians));
-    const dx = (Math.cos(radians) * length) / 2;
-    const dy = (Math.sin(radians) * length) / 2;
-    return [cx - dx, cy - dy, cx + dx, cy + dy];
-  }, [document.background.angle, document.width, document.height]);
 
   return (
     <div
       ref={scrollRef}
-      className={`canvas-scroll ${dropOver ? 'canvas-drop-over' : ''}`}
+      className="canvas-scroll"
+      tabIndex={0}
+      aria-label={t('Canvas')}
+      onMouseDown={() => scrollRef.current?.focus({ preventScroll: true })}
       onDragOver={(event) => {
         if (hasFiles(event)) {
           event.preventDefault();
           event.stopPropagation();
           event.dataTransfer.dropEffect = 'copy';
-          setDropOver(true);
+          setDropTarget(dropAt(event.clientX, event.clientY));
         }
       }}
       onDragLeave={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node)) setDropOver(false);
+        if (!event.currentTarget.contains(event.relatedTarget as Node)) setDropTarget(null);
       }}
       onDrop={(event) => {
         if (!hasFiles(event)) return;
         event.preventDefault();
         event.stopPropagation();
-        setDropOver(false);
-        const stage = stageRef.current;
-        if (!stage) return;
-        const rect = stage.container().getBoundingClientRect();
-        const pointer = { x: event.clientX - rect.left, y: event.clientY - rect.top };
-        const x = (pointer.x - SELECTION_PADDING) / zoom,
-          y = (pointer.y - SELECTION_PADDING) / zoom;
-        let node: Konva.Node | null = stage.getIntersection(pointer);
-        while (node && !node.id().startsWith('node-')) node = node.getParent();
-        const page = Math.max(0, Math.min(document.pageCount - 1, Math.floor(x / document.width)));
-        onActivePage(page);
-        onFilesDrop(Array.from(event.dataTransfer.files), { x, y, page, layerId: node?.id().slice(5) });
+        setDropTarget(null);
+        const target = dropAt(event.clientX, event.clientY);
+        if (!target || target.kind === 'locked') return;
+        onActivePage(target.page);
+        onFilesDrop(Array.from(event.dataTransfer.files), target);
       }}
     >
-      {dropOver && (
-        <div className="canvas-drop-message">
-          {t('Drop on a device to replace its screen. Drop elsewhere to add images.')}
-        </div>
-      )}
       <div className="canvas-shell" style={{ width: width * zoom, height: document.height * zoom }}>
         <Stage
           ref={stageRef}
@@ -574,35 +591,9 @@ export default function CanvasEditor({
           }}
         >
           <Layer clipX={0} clipY={0} clipWidth={width} clipHeight={document.height}>
-            {Array.from({ length: document.pageCount }, (_, index) =>
-              document.background.type === 'image' ? (
-                <BackgroundPage key={`page-bg-${index}`} document={document} index={index} />
-              ) : (
-                <Rect
-                  key={`page-bg-${index}`}
-                  x={index * document.width}
-                  width={document.width}
-                  height={document.height}
-                  fill={document.background.type === 'solid' ? document.background.color : undefined}
-                  fillLinearGradientStartPoint={
-                    document.background.type === 'linear'
-                      ? { x: backgroundPoints[0], y: backgroundPoints[1] }
-                      : undefined
-                  }
-                  fillLinearGradientEndPoint={
-                    document.background.type === 'linear'
-                      ? { x: backgroundPoints[2], y: backgroundPoints[3] }
-                      : undefined
-                  }
-                  fillLinearGradientColorStops={
-                    document.background.type === 'linear'
-                      ? [0, document.background.color, 1, document.background.color2]
-                      : undefined
-                  }
-                  listening={false}
-                />
-              ),
-            )}
+            {Array.from({ length: document.pageCount }, (_, index) => (
+              <BackgroundPage key={`page-bg-${index}`} document={document} index={index} />
+            ))}
             {document.layers.map((layer) => {
               const common = {
                 layer,
@@ -669,6 +660,59 @@ export default function CanvasEditor({
             />
             <SelectionFrame stageRef={stageRef} selected={selected} zoom={zoom} />
           </Layer>
+          {dropTarget && (
+            <Layer listening={false}>
+              {dropTarget.kind !== 'insert' && (
+                <Group x={dropTarget.box.x} y={dropTarget.box.y} rotation={dropTarget.box.rotation}>
+                  <Rect
+                    width={dropTarget.box.width}
+                    height={dropTarget.box.height}
+                    fill={dropTarget.kind === 'locked' ? 'rgba(255,69,58,.08)' : 'rgba(0,122,255,.10)'}
+                    stroke={dropTarget.kind === 'locked' ? '#ff453a' : '#007aff'}
+                    strokeWidth={2 / zoom}
+                    cornerRadius={
+                      dropTarget.kind === 'screen' ? Math.min(30 / zoom, dropTarget.box.width / 12) : 3 / zoom
+                    }
+                  />
+                  <Text
+                    text={t(
+                      dropTarget.kind === 'locked'
+                        ? 'Layer is locked'
+                        : dropTarget.kind === 'screen'
+                          ? 'Replace screen'
+                          : dropTarget.kind === 'image'
+                            ? 'Replace image'
+                            : 'Add image to this screenshot',
+                    )}
+                    x={8 / zoom}
+                    y={8 / zoom}
+                    fontSize={12 / zoom}
+                    padding={6 / zoom}
+                    fill="#007aff"
+                  />
+                </Group>
+              )}
+              {dropTarget.kind === 'insert' && (
+                <Group x={dropTarget.x} y={dropTarget.y}>
+                  <Circle
+                    radius={18 / zoom}
+                    fill="rgba(255,255,255,.95)"
+                    stroke="#007aff"
+                    strokeWidth={1.5 / zoom}
+                  />
+                  <Line points={[-6 / zoom, 0, 6 / zoom, 0]} stroke="#007aff" strokeWidth={1.5 / zoom} />
+                  <Line points={[0, -6 / zoom, 0, 6 / zoom]} stroke="#007aff" strokeWidth={1.5 / zoom} />
+                  <Text
+                    text={t('Add image here')}
+                    x={24 / zoom}
+                    y={-7 / zoom}
+                    fontSize={12 / zoom}
+                    fill="#007aff"
+                  />
+                </Group>
+              )}
+            </Layer>
+          )}
         </Stage>
         <SelectionBadge stageRef={stageRef} selected={selected} zoom={zoom} />
         <div className="artboard-labels" aria-hidden="true">

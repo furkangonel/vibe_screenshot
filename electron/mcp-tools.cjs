@@ -8,6 +8,7 @@ const image = z
   .string()
   .max(28_000_000)
   .regex(/^data:image\/(png|jpeg|webp);base64,/);
+const imageReference = z.union([image, z.string().regex(/^vibe-asset:[a-f0-9]{64}$/)]);
 const tools = [
   ['app_status', 'Read app version, active project, saving state and automation capabilities.', {}, true],
   ['presets_list', 'List exact App Store, Google Play and creative canvas sizes.', {}, true],
@@ -20,7 +21,7 @@ const tools = [
   ],
   [
     'project_get',
-    'Read a project. Embedded images are omitted unless includeImages is true.',
+    'Read a project. Images are returned as reusable asset IDs when available. includeImages is limited to 8 MB; use export_project for larger projects.',
     { ...project, includeImages: z.boolean().default(false) },
     true,
   ],
@@ -79,8 +80,8 @@ const tools = [
   ],
   [
     'layer_update',
-    'Patch a layer without replacing omitted properties or its images. ID and type cannot change. Use locale for translated text geometry.',
-    { ...layer, patch: json, locale: id.optional() },
+    'Patch a layer without replacing omitted properties or its images. ID and type cannot change. Use locale for translated text geometry; resetLocale:true removes that locale override.',
+    { ...layer, patch: json, locale: id.optional(), resetLocale: z.boolean().optional() },
   ],
   ['layer_duplicate', 'Duplicate a layer and its embedded images.', layer],
   ['layer_remove', 'Remove one layer. This edit can be undone in the active project.', layer, false, true],
@@ -91,8 +92,8 @@ const tools = [
   ],
   [
     'device_set_screen',
-    'Set a device screenshot from a PNG, JPEG or WebP data URI. Optional locale limits it to one content language.',
-    { ...layer, image, locale: id.optional() },
+    'Set a device screenshot from a PNG, JPEG or WebP data URI or registered asset ID. Optional locale limits it to one content language.',
+    { ...layer, image: imageReference, locale: id.optional() },
   ],
   [
     'device_orient',
@@ -147,6 +148,33 @@ const tools = [
     'export_project',
     'Export a portable project JSON including embedded images into the app export folder.',
     project,
+  ],
+  [
+    'asset_register',
+    'Store one PNG/JPEG/WebP once and return an assetId. Reuse that string in src, imageSrc, screenSrc or batch patches instead of resending base64.',
+    { ...project, image },
+  ],
+  [
+    'batch_apply',
+    'Atomically apply 1–200 edits as one undo/save. Each operation has method,args and optional ref. Reference created IDs with $ref.name.layerId or $ref.name.documentId. Reuse registered asset IDs. A failed operation commits nothing.',
+    {
+      ...project,
+      expectedUpdatedAt: z.string().optional(),
+      operations: z
+        .array(z.object({ method: id, args: json, ref: id.optional() }))
+        .min(1)
+        .max(200),
+    },
+  ],
+  [
+    'background_update',
+    'Change a screenshot background independently. Supply zero-based page for an override, omit for the shared style. reset:true restores shared style for that page.',
+    {
+      ...canvasArgs,
+      page: z.number().int().nonnegative().optional(),
+      reset: z.boolean().optional(),
+      patch: json.optional(),
+    },
   ],
   ['history_undo', 'Undo the most recent edit in the active project.', {}],
   ['history_redo', 'Redo the most recent undone edit in the active project.', {}],

@@ -101,10 +101,12 @@ try {
         url: 'http://127.0.0.1:37891/mcp',
         error: '',
         exportsFolder: 'Local app exports',
-        version: '2026.11.1',
-        toolCount: 34,
+        version: '2026.12.1',
+        toolCount: 37,
         tools,
         recent: [],
+        pendingCount: 0,
+        pendingBytes: 0,
       }),
       agents: async () =>
         ['Codex', 'Claude Code', 'Cursor', 'Claude Desktop', 'VS Code'].map((name, i) => ({
