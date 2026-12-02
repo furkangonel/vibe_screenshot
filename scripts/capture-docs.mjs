@@ -101,7 +101,7 @@ try {
         url: 'http://127.0.0.1:37891/mcp',
         error: '',
         exportsFolder: 'Local app exports',
-        version: '2026.12.1',
+        version: '2026.12.2',
         toolCount: 37,
         tools,
         recent: [],

@@ -1,6 +1,6 @@
 # Releasing
 
-The project uses calendar-style semantic versions such as `2026.12.1` and matching tags such as `v2026.12.1`.
+The project uses calendar-style semantic versions such as `2026.12.2` and matching tags such as `v2026.12.2`.
 
 ## Prepare
 
@@ -16,9 +16,9 @@ The `appId`, package name, `vibe://app` origin, IndexedDB name/version, and exis
 ## Publish
 
 ```sh
-git tag -a v2026.12.1 -m "Vibe Screenshots 2026.12.1"
+git tag -a v2026.12.2 -m "Vibe Screenshots 2026.12.2"
 git push origin main
-git push origin v2026.12.1
+git push origin v2026.12.2
 ```
 
 `.github/workflows/release.yml` validates the tag against `package.json`, runs checks and browser tests, then builds installers on native macOS, Windows, and Linux runners. Each platform job also runs the packaged desktop and MCP tests. A final job downloads all successful build artifacts, generates `SHA256SUMS.txt`, and creates the GitHub release with those files and the matching changelog section. A failed platform build prevents a partial release.
