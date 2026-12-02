@@ -98,7 +98,7 @@ try {
       () =>
         page.evaluate(async () => {
           const database = await new Promise((resolve, reject) => {
-            const r = indexedDB.open('vibe-screenshots-db', 2);
+            const r = indexedDB.open('vibe-screenshots-db');
             r.onsuccess = () => resolve(r.result);
             r.onerror = () => reject(r.error);
           });

@@ -68,7 +68,7 @@ it('serves the MCP protocol, authenticates every request and fully stops when di
       }),
     );
     const catalog = await client.listTools();
-    expect(catalog.tools).toHaveLength(34);
+    expect(catalog.tools).toHaveLength(37);
     expect(catalog.tools.find((t) => t.name === 'preview_render')?.annotations?.readOnlyHint).toBe(true);
     expect(catalog.tools.find((t) => t.name === 'layer_remove')?.annotations?.destructiveHint).toBe(true);
     expect((await client.listResources()).resources[0].uri).toBe('vibe://reference');
@@ -93,6 +93,71 @@ it('serves the MCP protocol, authenticates every request and fully stops when di
     await expect(fetch(url, { method: 'POST', headers, body: '{}' })).rejects.toThrow();
     expect(JSON.stringify(service.status())).not.toContain(token);
   } finally {
+    await client.close();
+    await service.close();
+    await fs.rm(profile, { recursive: true, force: true });
+  }
+});
+
+it('bounds queued writes while keeping lightweight reads responsive', async () => {
+  const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'vibe-mcp-load-'));
+  const reservation = net.createServer();
+  await new Promise<void>((resolve) => reservation.listen(0, '127.0.0.1', resolve));
+  const port = (reservation.address() as net.AddressInfo).port;
+  await new Promise<void>((resolve) => reservation.close(() => resolve()));
+  let release!: () => void;
+  const blocker = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let edits = 0;
+  const service = createMcpService({
+    userData: profile,
+    executable: process.execPath,
+    bridgePath: '/example/bridge.cjs',
+    callRenderer: async (method: string) => {
+      if (method === 'project_update') {
+        await blocker;
+        edits++;
+      }
+      return { method };
+    },
+  });
+  const client = new Client({ name: 'queue-test', version: '1.0' });
+  const pending = [];
+  try {
+    await service.init();
+    await service.setSettings({ enabled: true, port });
+    const { url, token } = JSON.parse(await fs.readFile(path.join(profile, 'mcp-connection.json'), 'utf8'));
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(url), {
+        requestInit: { headers: { Authorization: `Bearer ${token}` } },
+      }),
+    );
+    for (let i = 0; i < 16; i++)
+      pending.push(
+        client.callTool({ name: 'project_update', arguments: { projectId: 'p', name: String(i) } }),
+      );
+    for (const request of pending) void request.catch(() => undefined);
+    const deadline = Date.now() + 3000;
+    while (service.status().pendingCount !== 16 && Date.now() < deadline)
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(service.status().pendingCount).toBe(16);
+    const busy = await client.callTool({
+      name: 'project_update',
+      arguments: { projectId: 'p', name: 'overflow' },
+    });
+    expect(busy.isError).toBe(true);
+    expect(JSON.stringify(busy)).toContain('queue is full');
+    const health = await client.callTool({ name: 'app_status', arguments: {} });
+    expect(health.isError).not.toBe(true);
+    expect(edits).toBe(0);
+    release();
+    await Promise.all(pending);
+    expect(edits).toBe(16);
+    expect(service.status()).toMatchObject({ pendingCount: 0, pendingBytes: 0 });
+  } finally {
+    release();
+    await Promise.allSettled(pending);
     await client.close();
     await service.close();
     await fs.rm(profile, { recursive: true, force: true });

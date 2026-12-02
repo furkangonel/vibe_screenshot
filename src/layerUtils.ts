@@ -26,6 +26,9 @@ export function updateTextLayerForLocale(
   const globalPatch = Object.fromEntries(
     Object.entries(patch).filter(([key]) => !(allowed as readonly string[]).includes(key)),
   );
+  // Replacing the override map is a global edit. Re-merging the old locale here
+  // would resurrect a deliberately removed override.
+  if ('localeOverrides' in patch) return { ...layer, ...globalPatch };
   return {
     ...layer,
     ...globalPatch,

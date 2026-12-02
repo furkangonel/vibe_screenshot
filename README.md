@@ -66,7 +66,7 @@ _The connection screenshot illustrates the setup states; it does not show a pers
 
 The app detects known local client folders and application bundles; detection does not prove that a client is running. Configuration changes preserve unrelated settings and back up existing files. An unmanaged entry with the same server name is never silently replaced. The stdio bridge uses the desktop app’s bundled runtime, so end users do not need Node.js.
 
-MCP provides 34 tools for projects, canvases, layers, localized copy, devices, preview rendering, history, and PNG/ZIP/project export, plus a reference resource and a composition prompt. The local HTTP endpoint binds only to `127.0.0.1`, requires a local bearer token, and rejects browser origins. It exposes no shell execution or arbitrary filesystem API. Disabling MCP closes the listener; connected agents cannot call tools until it is enabled again.
+MCP provides 37 tools for projects, canvases, layers, localized copy, devices, preview rendering, history, and PNG/ZIP/project export, plus a reference resource and a composition prompt. The local HTTP endpoint binds only to `127.0.0.1`, requires a local bearer token, and rejects browser origins. It exposes no shell execution or arbitrary filesystem API. Disabling MCP closes the listener; connected agents cannot call tools until it is enabled again.
 
 See [the MCP guide](docs/MCP.md) for the catalog, connection format, export location, and troubleshooting. MCP is a desktop feature; the browser editor works independently.
 

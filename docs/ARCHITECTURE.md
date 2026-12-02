@@ -4,7 +4,7 @@
 
 `src/App.tsx` composes project navigation, studio panels, localizations, export dialogs, and settings. `useWorkspace.ts` owns the library, active project, save queue, and undo/redo history. Active-project edits enter history; edits targeted at another project do not overwrite the active project or its history.
 
-Projects are versioned JSON documents. They contain output canvases, layers, localized copy, and embedded image data. `projectValidation.ts` validates imports and automation mutations. `projectMigration.ts` handles legacy device layouts without resetting the library. IndexedDB remains `vibe-screenshots-db`, version 2, with the `library` store; preferences use the `vibe:` localStorage prefix.
+Projects are versioned JSON documents. They contain output canvases, layers, localized copy, and embedded image data. `projectValidation.ts` validates imports and automation mutations. `projectMigration.ts` handles legacy device layouts without resetting the library. IndexedDB remains `vibe-screenshots-db`, version 3, with `library` metadata and content-addressed `assets` stores; Project metadata holds asset IDs; loading hydrates them to portable embedded images. Saving edits writes each image only once in the same atomic transaction as its project. Preferences use the `vibe:` localStorage prefix.
 
 `CanvasEditor.tsx` renders the interactive Konva canvas. `exporter.ts` uses the shared device layout, clipping, and fold geometry for opaque PNGs and ZIPs. `deviceLayout.ts`, `deviceScreenPath.ts`, and the fold renderers define the common geometry. `androidDevices.json` is shared by Android frame generation and renderer device definitions.
 
@@ -18,7 +18,7 @@ The application ID, package name, secure origin, database identity, and user dat
 
 ## MCP
 
-`mcp-service.cjs` runs an authenticated, stateless Streamable HTTP MCP endpoint on loopback. It registers the schemas in `mcp-tools.cjs` with the official MCP SDK. The endpoint is disabled by default. Requests are size-limited; mutating tool calls are serialized to avoid cross-request lost updates.
+`mcp-service.cjs` runs an authenticated, stateless Streamable HTTP MCP endpoint on loopback. It registers the schemas in `mcp-tools.cjs` with the official MCP SDK. The endpoint is disabled by default. Requests are size-limited; mutating tool calls are serialized to avoid cross-request lost updates. The queue is bounded by request count and payload bytes, while lightweight reads bypass it. `batch_apply` drafts one project, validates once, and commits one history/save entry for up to 200 operations. `asset_register` stores large images once for reuse by ID.
 
 A tool call travels through named IPC to `useDesktopAutomation.ts`. Read operations query the loaded workspace. Mutations use the pure functions in `automation.ts`, validate the resulting project, then enter the workspace update/save flow. PNG, ZIP, and project exports are created by the renderer and written by the main process into its fixed export directory.
 

@@ -1,3 +1,6 @@
+import { cloneProject } from './projectCloning';
+import { knownAssetId, imagePayloadSize } from './assets';
+import { registerAsset, resolveAssetReferences } from './storage';
 import { useEffect, useRef } from 'react';
 import { desktop } from './desktop';
 import { applyAutomation, withoutImages } from './automation';
@@ -30,7 +33,8 @@ export function useDesktopAutomation(workspace: ReturnType<typeof useWorkspace>,
   ref.current = { workspace, open };
   useEffect(
     () =>
-      desktop?.onAutomation(async (method, args) => {
+      desktop?.onAutomation(async (method, rawArgs) => {
+        const args = await resolveAssetReferences(rawArgs);
         const { workspace: ws, open } = ref.current;
         if (!ws.project) throw new Error('The studio is still loading. Try again.');
         if (method === 'app_status')
@@ -83,7 +87,14 @@ export function useDesktopAutomation(workspace: ReturnType<typeof useWorkspace>,
         const entry = ws.entries.find((e) => e.id === args.projectId);
         if (!entry) throw new Error('Project ID was not found. Call projects_list first.');
         const project = entry.project;
-        if (method === 'project_get') return args.includeImages === true ? project : withoutImages(project);
+        if (method === 'asset_register') return registerAsset(String(args.image));
+        if (method === 'project_get') {
+          if (args.includeImages === true && imagePayloadSize(project) > 8_000_000)
+            throw new Error(
+              'Embedded images exceed the 8 MB response limit. Use export_project for a portable file, or reuse asset references from project_get.',
+            );
+          return args.includeImages === true ? project : withoutImages(project, knownAssetId);
+        }
         if (method === 'project_open') {
           ws.switchProject(entry.id);
           await settle(() => ref.current.workspace.activeId === entry.id);
@@ -92,7 +103,7 @@ export function useDesktopAutomation(workspace: ReturnType<typeof useWorkspace>,
         }
         if (method === 'project_duplicate') {
           const id = await ws.addProject(
-            { ...structuredClone(project), name: String(args.name), updatedAt: new Date().toISOString() },
+            { ...cloneProject(project), name: String(args.name), updatedAt: new Date().toISOString() },
             true,
           );
           if (!id) throw new Error('Project could not be saved.');
@@ -106,7 +117,7 @@ export function useDesktopAutomation(workspace: ReturnType<typeof useWorkspace>,
         }
         if (method === 'documents_list')
           return project.documents.map(({ layers, ...d }) => ({
-            ...withoutImages(d),
+            ...withoutImages(d, knownAssetId),
             layerCount: layers.length,
           }));
         if (method === 'localizations_get')
@@ -134,7 +145,7 @@ export function useDesktopAutomation(workspace: ReturnType<typeof useWorkspace>,
         const document = project.documents.find((d) => d.id === args.documentId);
         if (method === 'layers_list') {
           if (!document) throw new Error('Canvas ID was not found.');
-          return withoutImages(document.layers);
+          return withoutImages(document.layers, knownAssetId);
         }
         if (method === 'preview_render' || method === 'export_png') {
           if (!document) throw new Error('Canvas ID was not found.');
@@ -165,7 +176,11 @@ export function useDesktopAutomation(workspace: ReturnType<typeof useWorkspace>,
         );
         if (!(await ref.current.workspace.flush()))
           throw new Error('The edit is visible but could not be saved. Check the studio.');
-        return { ...(changed.result as object), saved: entry.persisted };
+        return {
+          ...(changed.result as object),
+          saved: entry.persisted,
+          revision: ref.current.workspace.entries.find((e) => e.id === entry.id)?.project.updatedAt,
+        };
       }),
     [],
   );

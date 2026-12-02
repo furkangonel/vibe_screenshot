@@ -100,15 +100,7 @@ export function parseProject(value: unknown): ScreenshotProject {
     if (!Number.isInteger(d.pageCount)) invalid('pageCount');
     boolean(d.enabled, 'enabled');
     choice(d.kind, ['screenshots', 'creative'], 'kind');
-    const bg = object(d.background, 'background');
-    choice(bg.type, ['solid', 'linear', 'image'], 'background.type');
-    color(bg.color, 'background.color');
-    color(bg.color2, 'background.color2');
-    number(bg.angle, 'background.angle');
-    if (bg.imageSrc !== undefined) image(bg.imageSrc, 'background.imageSrc');
-    if (bg.pageImages !== undefined) map(bg.pageImages, 'background.pageImages', image);
-    if (bg.imageFit !== undefined) choice(bg.imageFit, ['cover', 'contain', 'fill'], 'background.imageFit');
-    if (bg.imageOpacity !== undefined) number(bg.imageOpacity, 'background.imageOpacity', 0, 1);
+    validateBackground(d.background);
     const layers = list(d.layers, 'layers', 1000);
     unique(layers, 'id', 'layers');
     for (const item of layers) {
@@ -120,6 +112,7 @@ export function parseProject(value: unknown): ScreenshotProject {
       number(l.opacity, 'opacity', 0, 1);
       boolean(l.visible, 'visible');
       boolean(l.locked, 'locked');
+      if (l.lockAspectRatio !== undefined) boolean(l.lockAspectRatio, 'lockAspectRatio');
       if (l.clipPage !== undefined) {
         number(l.clipPage, 'clipPage', 0, (d.pageCount as number) - 1);
         if (!Number.isInteger(l.clipPage)) invalid('clipPage');
@@ -189,4 +182,20 @@ export function parseProject(value: unknown): ScreenshotProject {
     }
   }
   return value as ScreenshotProject;
+}
+
+function validateBackground(value: unknown, nested = false) {
+  const bg = object(value, 'background');
+  choice(bg.type, ['solid', 'linear', 'image'], 'background.type');
+  color(bg.color, 'background.color');
+  color(bg.color2, 'background.color2');
+  number(bg.angle, 'background.angle');
+  if (bg.imageSrc !== undefined) image(bg.imageSrc, 'background.imageSrc');
+  if (bg.pageImages !== undefined) map(bg.pageImages, 'background.pageImages', image);
+  if (bg.imageFit !== undefined) choice(bg.imageFit, ['cover', 'contain', 'fill'], 'background.imageFit');
+  if (bg.imageOpacity !== undefined) number(bg.imageOpacity, 'background.imageOpacity', 0, 1);
+  if (bg.pageOverrides !== undefined) {
+    if (nested) invalid('nested page backgrounds');
+    map(bg.pageOverrides, 'background.pageOverrides', (item) => validateBackground(item, true));
+  }
 }

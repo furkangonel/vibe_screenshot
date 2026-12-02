@@ -12,19 +12,22 @@ export function snapPosition(
   crossCanvas = true,
 ) {
   const left = page * pageWidth;
-  const xTargets = [left, left + pageWidth / 2, left + pageWidth];
-  const yTargets = [0, pageHeight / 2, pageHeight];
-  for (const target of references) {
-    // Compare the same local position across neighboring screenshots as well.
+  const normalized = references.flatMap((target) => {
     const pageX = Math.floor((target.x + target.width / 2) / pageWidth) * pageWidth;
-    if (!crossCanvas && pageX !== left) continue;
-    xTargets.push(
-      target.x - pageX + left,
-      target.x - pageX + left + target.width / 2,
-      target.x - pageX + left + target.width,
-    );
-    yTargets.push(target.y, target.y + target.height / 2, target.y + target.height);
-  }
+    return !crossCanvas && pageX !== left ? [] : [{ ...target, x: target.x - pageX + left }];
+  });
+  const xTargets = [
+    left,
+    left + pageWidth / 2,
+    left + pageWidth,
+    ...normalized.flatMap((r) => [r.x, r.x + r.width / 2, r.x + r.width]),
+  ];
+  const yTargets = [
+    0,
+    pageHeight / 2,
+    pageHeight,
+    ...normalized.flatMap((r) => [r.y, r.y + r.height / 2, r.y + r.height]),
+  ];
   function closest(values: number[], targets: number[]) {
     let result: { delta: number; target: number } | null = null;
     for (const target of targets)
@@ -55,8 +58,36 @@ export function snapPosition(
     dy = spacing.y!.delta;
     guides.push(...spacing.y!.guides);
   }
-  if (x && !useX) guides.push({ kind: 'align', points: [x.target, 0, x.target, pageHeight] });
-  if (y && !useY) guides.push({ kind: 'align', points: [left, y.target, left + pageWidth, y.target] });
+  if (x && !useX) {
+    const matches = normalized.filter((r) =>
+      [r.x, r.x + r.width / 2, r.x + r.width].some((v) => Math.abs(v - x.target) < 0.01),
+    );
+    const pageGuide = [left, left + pageWidth / 2, left + pageWidth].includes(x.target);
+    guides.push({
+      kind: 'align',
+      points: [
+        x.target,
+        pageGuide ? 0 : Math.min(box.y + dy, ...matches.map((r) => r.y)),
+        x.target,
+        pageGuide ? pageHeight : Math.max(box.y + dy + box.height, ...matches.map((r) => r.y + r.height)),
+      ],
+    });
+  }
+  if (y && !useY) {
+    const matches = normalized.filter((r) =>
+      [r.y, r.y + r.height / 2, r.y + r.height].some((v) => Math.abs(v - y.target) < 0.01),
+    );
+    const pageGuide = [0, pageHeight / 2, pageHeight].includes(y.target);
+    guides.push({
+      kind: 'align',
+      points: [
+        pageGuide ? left : Math.min(box.x + dx, ...matches.map((r) => r.x)),
+        y.target,
+        pageGuide ? left + pageWidth : Math.max(box.x + dx + box.width, ...matches.map((r) => r.x + r.width)),
+        y.target,
+      ],
+    });
+  }
   return { dx, dy, guides };
 }
 
@@ -64,59 +95,69 @@ export function snapSpacing(box: Box, references: Reference[], tolerance: number
   type Match = { delta: number; gap: number; guides: Guide[] };
   let x: Match | null = null,
     y: Match | null = null;
-  const horizontal = references.filter((r) => r.y < box.y + box.height && r.y + r.height > box.y);
-  const vertical = references.filter((r) => r.x < box.x + box.width && r.x + r.width > box.x);
-  const left = horizontal
-    .filter((r) => r.x + r.width <= box.x + tolerance)
-    .sort((a, b) => b.x + b.width - a.x - a.width)[0];
-  const right = horizontal.filter((r) => r.x >= box.x + box.width - tolerance).sort((a, b) => a.x - b.x)[0];
-  if (left && right && left.id !== right.id) {
-    const gap = (right.x - left.x - left.width - box.width) / 2;
-    const target = left.x + left.width + gap,
-      delta = target - box.x;
-    if (gap >= 0 && Math.abs(delta) <= tolerance) {
-      const mid = box.y + box.height / 2;
-      x = {
-        delta,
-        gap,
-        guides: [
-          {
-            kind: 'spacing',
-            points: [left.x + left.width, mid, target, mid],
-            label: String(Math.round(gap)),
-          },
-          {
-            kind: 'spacing',
-            points: [target + box.width, mid, right.x, mid],
-            label: String(Math.round(gap)),
-          },
-        ],
+  // Work independently on each axis. Match existing neighboring gaps as well
+  // as centering an object between two neighbors; never compare unrelated rows.
+  for (const axis of ['x', 'y'] as const) {
+    const extent = axis === 'x' ? 'width' : 'height';
+    const cross = axis === 'x' ? 'y' : 'x';
+    const crossExtent = axis === 'x' ? 'height' : 'width';
+    const peers = references
+      .filter((r) => r[cross] < box[cross] + box[crossExtent] && r[cross] + r[crossExtent] > box[cross])
+      .sort((a, b) => a[axis] - b[axis]);
+    const before = peers.filter((r) => r[axis] + r[extent] <= box[axis] + tolerance).at(-1);
+    const after = peers.find((r) => r[axis] >= box[axis] + box[extent] - tolerance);
+    const candidates: Match[] = [];
+    const line = (from: number, to: number, gap: number): Guide => {
+      const mid = box[cross] + box[crossExtent] / 2;
+      return {
+        kind: 'spacing',
+        points: axis === 'x' ? [from, mid, to, mid] : [mid, from, mid, to],
+        label: String(Math.round(gap)),
       };
+    };
+    if (before && after && before.id !== after.id) {
+      const gap = (after[axis] - before[axis] - before[extent] - box[extent]) / 2;
+      const target = before[axis] + before[extent] + gap;
+      if (gap >= 0)
+        candidates.push({
+          delta: target - box[axis],
+          gap,
+          guides: [
+            line(before[axis] + before[extent], target, gap),
+            line(target + box[extent], after[axis], gap),
+          ],
+        });
     }
-  }
-  const top = vertical
-    .filter((r) => r.y + r.height <= box.y + tolerance)
-    .sort((a, b) => b.y + b.height - a.y - a.height)[0];
-  const bottom = vertical.filter((r) => r.y >= box.y + box.height - tolerance).sort((a, b) => a.y - b.y)[0];
-  if (top && bottom && top.id !== bottom.id) {
-    const gap = (bottom.y - top.y - top.height - box.height) / 2;
-    const target = top.y + top.height + gap,
-      delta = target - box.y;
-    if (gap >= 0 && Math.abs(delta) <= tolerance) {
-      const mid = box.x + box.width / 2;
-      y = {
-        delta,
-        gap,
-        guides: [
-          { kind: 'spacing', points: [mid, top.y + top.height, mid, target], label: String(Math.round(gap)) },
-          {
-            kind: 'spacing',
-            points: [mid, target + box.height, mid, bottom.y],
-            label: String(Math.round(gap)),
-          },
-        ],
-      };
+    for (let i = 1; i < peers.length; i++) {
+      const a = peers[i - 1],
+        b = peers[i];
+      const gap = b[axis] - a[axis] - a[extent];
+      if (gap < 0) continue;
+      for (const neighbor of [before, after]) {
+        if (!neighbor) continue;
+        // Only extend a gap on the same side, so a move cannot jump over a peer.
+        if (neighbor === before && b[axis] > box[axis] + tolerance) continue;
+        if (neighbor === after && a[axis] < box[axis] + box[extent] - tolerance) continue;
+        const target =
+          neighbor === before ? neighbor[axis] + neighbor[extent] + gap : neighbor[axis] - gap - box[extent];
+        candidates.push({
+          delta: target - box[axis],
+          gap,
+          guides: [
+            line(a[axis] + a[extent], b[axis], gap),
+            neighbor === before
+              ? line(neighbor[axis] + neighbor[extent], target, gap)
+              : line(target + box[extent], neighbor[axis], gap),
+          ],
+        });
+      }
     }
+    const match =
+      candidates
+        .filter((c) => Math.abs(c.delta) <= tolerance)
+        .sort((a, b) => Math.abs(a.delta) - Math.abs(b.delta))[0] ?? null;
+    if (axis === 'x') x = match;
+    else y = match;
   }
   return { x, y };
 }

@@ -1,3 +1,16 @@
+import { cloneLayer } from './projectCloning';
+import {
+  CLIPBOARD_PREFIX,
+  CLIPBOARD_MIME,
+  copyLayer,
+  pasteLayer,
+  readLayerClipboard,
+  type LayerClipboard,
+} from './layerClipboard';
+import BackgroundInspector from './BackgroundInspector';
+import ColorField from './ColorField';
+import FontPicker from './FontPicker';
+import { keepsAspectRatio, resizeDimensions, fitImageFrame } from './geometry';
 import {
   AlignCenter,
   AlignLeft,
@@ -7,6 +20,7 @@ import {
   ChevronLeft,
   ChevronUp,
   Copy,
+  ClipboardPaste,
   Download,
   MoreHorizontal,
   ImagePlus,
@@ -54,7 +68,7 @@ import { cropDevice, orientDevice, resetDeviceCrop } from './deviceLayout';
 import LocalizationTable from './LocalizationTable';
 import LayerPanel from './LayerPanel';
 import ScreenshotNavigator from './ScreenshotNavigator';
-import { moveScreenshot } from './editorActions';
+import { moveScreenshot, moveLayer } from './editorActions';
 import type {
   DeviceLayer,
   EditorLayer,
@@ -174,6 +188,7 @@ function App() {
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   const [deviceMenuOpen, setDeviceMenuOpen] = useState(false);
   const [duoMigrationNotice, setDuoMigrationNotice] = useState(false);
+  const layerClipboard = useRef<LayerClipboard | null>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const projectImportRef = useRef<HTMLInputElement>(null);
   useDesktopAutomation(workspace, () => {
@@ -339,7 +354,7 @@ function App() {
     (id: string) => {
       const source = currentDocument?.layers.find((layer) => layer.id === id);
       if (!source || !currentDocument) return;
-      const clone = structuredClone(source);
+      const clone = cloneLayer(source);
       clone.id = createId(source.type);
       clone.name = `${source.name} ${t('copySuffix')}`;
       clone.x += Math.round(currentDocument.width * 0.025);
@@ -405,13 +420,102 @@ function App() {
     redo,
   ]);
 
+  useEffect(() => {
+    const editingText = (target: EventTarget | null) =>
+      target instanceof Element &&
+      Boolean(target.closest('input, textarea, select, [contenteditable="true"]'));
+    const copy = (event: ClipboardEvent) => {
+      if (
+        editingText(event.target) ||
+        libraryOpen ||
+        !project ||
+        !currentDocument ||
+        !selectedId ||
+        document.querySelector('dialog[open]')
+      )
+        return;
+      const payload = copyLayer(project, currentDocument.id, selectedId);
+      if (!payload || !event.clipboardData) return;
+      layerClipboard.current = payload;
+      event.preventDefault();
+      const text = CLIPBOARD_PREFIX + JSON.stringify(payload);
+      event.clipboardData.setData(CLIPBOARD_MIME, text);
+      event.clipboardData.setData('text/plain', text);
+    };
+    const paste = (event: ClipboardEvent) => {
+      if (
+        editingText(event.target) ||
+        libraryOpen ||
+        !project ||
+        !currentDocument ||
+        document.querySelector('dialog[open]')
+      )
+        return;
+      const data = event.clipboardData;
+      const payload = readLayerClipboard(data?.getData(CLIPBOARD_MIME) || data?.getData('text/plain') || '');
+      if (payload) {
+        event.preventDefault();
+        try {
+          const next = pasteLayer(project, currentDocument.id, activePage, payload);
+          setProject(next.project);
+          setSelectedId(next.layerId);
+        } catch {
+          setNotice('Could not paste this layer');
+        }
+      } else if (data?.files.length) {
+        event.preventDefault();
+        void dropFiles(Array.from(data.files));
+      }
+    };
+    window.addEventListener('copy', copy);
+    window.addEventListener('paste', paste);
+    return () => {
+      window.removeEventListener('copy', copy);
+      window.removeEventListener('paste', paste);
+    };
+    // The paste target follows the current project, canvas and screenshot.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project, currentDocument, activePage, selectedId, libraryOpen, setProject]);
+
   if (!project || !currentDocument) {
     return (
       <div className="loading-screen">
-        <span className="loading-mark">VS</span>
+        <img className="loading-mark" src="/brand/icon.svg" alt="Vibe Screenshots" />
         <p>{t('Studio hazırlanıyor…')}</p>
       </div>
     );
+  }
+
+  async function copySelection() {
+    if (!selectedId) return;
+    const payload = copyLayer(project!, currentDocument!.id, selectedId);
+    if (!payload) return;
+    layerClipboard.current = payload;
+    try {
+      await navigator.clipboard.writeText(CLIPBOARD_PREFIX + JSON.stringify(payload));
+    } catch {
+      /* Internal clipboard remains available when the OS clipboard is unavailable. */
+    }
+    setNotice('Layer copied');
+  }
+  async function pasteSelection() {
+    let payload: LayerClipboard | null;
+    try {
+      payload = readLayerClipboard(await navigator.clipboard.readText());
+    } catch {
+      payload = layerClipboard.current;
+    }
+    if (!payload) {
+      setNotice('Copy a layer first, or paste an image with ⌘V / Ctrl+V');
+      return;
+    }
+    try {
+      const next = pasteLayer(project!, currentDocument!.id, activePage, payload);
+      setProject(next.project);
+      setSelectedId(next.layerId);
+    } catch {
+      setNotice('Could not paste this layer');
+    }
   }
 
   function addLayer(layer: EditorLayer, copy?: Record<string, string>) {
@@ -481,17 +585,8 @@ function App() {
           id: createId('image'),
           type: 'image',
           name: file.name.replace(/\.[^.]+$/, ''),
-          x: Math.max(
-            pageX,
-            Math.min(
-              pageX + document.width - width,
-              (point?.x ?? pageX + document.width / 2) - width / 2 + index * 24,
-            ),
-          ),
-          y: Math.max(
-            0,
-            Math.min(document.height - height, (point?.y ?? document.height / 2) - height / 2 + index * 24),
-          ),
+          x: (point?.x ?? pageX + document.width / 2) - width / 2 + index * 24,
+          y: (point?.y ?? document.height / 2) - height / 2 + index * 24,
           width,
           height,
           rotation: 0,
@@ -535,7 +630,16 @@ function App() {
           return;
         }
         const src = await readFileAsDataUrl(files[0]);
-        updateLayer(target.id, target.type === 'device' ? { screenSrc: src } : { src });
+        if (target.type === 'device') updateLayer(target.id, { screenSrc: src });
+        else {
+          const image = new Image();
+          image.src = src;
+          await image.decode();
+          const fitted = keepsAspectRatio(target)
+            ? fitImageFrame(target, image.naturalWidth, image.naturalHeight)
+            : target;
+          updateLayer(target.id, { ...fitted, src });
+        }
         setSelectedId(target.id);
       } else await addImageFiles(files, point);
     } catch {
@@ -635,6 +739,7 @@ function App() {
         void dropFiles(files);
       }}
       label={t('Drop project or images')}
+      showHint={libraryOpen}
     >
       <div className={`app-shell ${libraryOpen ? 'is-home' : ''}`}>
         <header className="topbar">
@@ -998,6 +1103,7 @@ function App() {
                 selectedId={selectedId}
                 onSelect={setSelectedId}
                 onChange={updateLayer}
+                onReorder={(id, target, edge) => updateDocument((d) => moveLayer(d, id, target, edge))}
                 onPage={(page) => {
                   setActivePage(page);
                   setSelectedId(null);
@@ -1024,6 +1130,25 @@ function App() {
                       </option>
                     ))}
                   </select>
+                </div>
+                <div className="clipboard-actions" role="group" aria-label={t('Clipboard')}>
+                  <button
+                    className="plain-icon"
+                    disabled={!selectedId}
+                    aria-label={t('Copy layer')}
+                    title={t('Copy layer · ⌘C / Ctrl+C')}
+                    onClick={() => void copySelection()}
+                  >
+                    <Copy size={15} />
+                  </button>
+                  <button
+                    className="plain-icon"
+                    aria-label={t('Paste layer')}
+                    title={t('Paste layer · ⌘V / Ctrl+V')}
+                    onClick={() => void pasteSelection()}
+                  >
+                    <ClipboardPaste size={15} />
+                  </button>
                 </div>
                 <button
                   className={`guides-toggle ${guidesEnabled ? 'active' : ''}`}
@@ -1200,32 +1325,6 @@ function DocumentInspector({
 }) {
   const { t } = useI18n();
   const preset = getPreset(document.presetId);
-  const globalBackgroundInput = useRef<HTMLInputElement>(null);
-  const pageBackgroundInput = useRef<HTMLInputElement>(null);
-  const activePageImage = document.background.pageImages?.[String(activePage)] ?? '';
-
-  async function applyBackgroundImage(file: File, pageOnly: boolean) {
-    const src = await readFileAsDataUrl(file);
-    onChange((current) => ({
-      ...current,
-      background: pageOnly
-        ? {
-            ...current.background,
-            type: 'image',
-            pageImages: { ...current.background.pageImages, [String(activePage)]: src },
-          }
-        : { ...current.background, type: 'image', imageSrc: src },
-    }));
-  }
-
-  function clearActivePageImage() {
-    onChange((current) => {
-      const pageImages = { ...current.background.pageImages };
-      delete pageImages[String(activePage)];
-      return { ...current, background: { ...current.background, pageImages } };
-    });
-  }
-
   return (
     <div className="inspector">
       <div className="inspector-title">
@@ -1269,164 +1368,7 @@ function DocumentInspector({
           />
         </Field>
       )}
-      <Field label={t('Background')}>
-        <select
-          value={document.background.type}
-          onChange={(event) =>
-            onChange((current) => ({
-              ...current,
-              background: { ...current.background, type: event.target.value as 'solid' | 'linear' | 'image' },
-            }))
-          }
-        >
-          <option value="solid">{t('Solid')}</option>
-          <option value="linear">{t('Linear gradient')}</option>
-          <option value="image">{t('Image')}</option>
-        </select>
-      </Field>
-      {document.background.type !== 'image' && (
-        <div className="two-fields">
-          <Field label={t('Color A')}>
-            <input
-              type="color"
-              value={document.background.color}
-              onChange={(event) =>
-                onChange((current) => ({
-                  ...current,
-                  background: { ...current.background, color: event.target.value },
-                }))
-              }
-            />
-          </Field>
-          {document.background.type === 'linear' && (
-            <Field label={t('Color B')}>
-              <input
-                type="color"
-                value={document.background.color2}
-                onChange={(event) =>
-                  onChange((current) => ({
-                    ...current,
-                    background: { ...current.background, color2: event.target.value },
-                  }))
-                }
-              />
-            </Field>
-          )}
-        </div>
-      )}
-      {document.background.type === 'linear' && (
-        <NumericField
-          label={t('Gradient angle')}
-          value={document.background.angle}
-          onChange={(value) =>
-            onChange((current) => ({ ...current, background: { ...current.background, angle: value } }))
-          }
-        />
-      )}
-      {document.background.type === 'image' && (
-        <div className="background-image-controls">
-          <Field label={t('Fit')}>
-            <select
-              value={document.background.imageFit ?? 'cover'}
-              onChange={(event) =>
-                onChange((current) => ({
-                  ...current,
-                  background: {
-                    ...current.background,
-                    imageFit: event.target.value as 'cover' | 'contain' | 'fill',
-                  },
-                }))
-              }
-            >
-              <option value="cover">{t('Cover')}</option>
-              <option value="contain">{t('Contain')}</option>
-              <option value="fill">{t('Fill exact ratio')}</option>
-            </select>
-          </Field>
-          <NumericField
-            label={t('Image opacity')}
-            value={document.background.imageOpacity ?? 1}
-            min={0}
-            max={1}
-            step={0.05}
-            onChange={(value) =>
-              onChange((current) => ({
-                ...current,
-                background: { ...current.background, imageOpacity: Math.max(0, Math.min(1, value)) },
-              }))
-            }
-          />
-          <Field label={t('Fallback color')}>
-            <input
-              type="color"
-              value={document.background.color}
-              onChange={(event) =>
-                onChange((current) => ({
-                  ...current,
-                  background: { ...current.background, color: event.target.value },
-                }))
-              }
-            />
-          </Field>
-          <div className="background-upload-stack">
-            <FileDrop
-              label={t('Drop background for all panels')}
-              onFiles={(files) => {
-                if (files[0])
-                  void applyBackgroundImage(files[0], false).catch(() => window.alert(t('imageFailed')));
-              }}
-            >
-              <button className="button secondary" onClick={() => globalBackgroundInput.current?.click()}>
-                <Upload size={15} /> {t('Tüm paneller için yükle')}
-              </button>
-            </FileDrop>
-            <FileDrop
-              label={t('Drop background for this panel')}
-              onFiles={(files) => {
-                if (files[0])
-                  void applyBackgroundImage(files[0], true).catch(() => window.alert(t('imageFailed')));
-              }}
-            >
-              <button className="button secondary" onClick={() => pageBackgroundInput.current?.click()}>
-                <PanelTop size={15} /> {t('Yalnızca panel')} {activePage + 1}
-              </button>
-            </FileDrop>
-            {activePageImage && (
-              <button className="button ghost background-clear" onClick={clearActivePageImage}>
-                <Trash2 size={14} /> {t('Panel görselini kaldır')}
-              </button>
-            )}
-          </div>
-          <input
-            ref={globalBackgroundInput}
-            className="sr-only"
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              if (file) void applyBackgroundImage(file, false).catch(() => window.alert(t('imageFailed')));
-              event.target.value = '';
-            }}
-          />
-          <input
-            ref={pageBackgroundInput}
-            className="sr-only"
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              if (file) void applyBackgroundImage(file, true).catch(() => window.alert(t('imageFailed')));
-              event.target.value = '';
-            }}
-          />
-          <div className="image-dimension-note">
-            <strong>
-              {document.width} × {document.height}
-            </strong>
-            <span>{t('En net sonuç için görseli bu oranda hazırla.')}</span>
-          </div>
-        </div>
-      )}
+      <BackgroundInspector document={document} activePage={activePage} onChange={onChange} />
       <div className="field">
         <span className="field-label">{t('Include in bulk export')}</span>
         <label className="switch-row">
@@ -1500,7 +1442,15 @@ function Inspector({
     if (sourceLayer.type === 'image') {
       if (localized)
         onChange({ localeSources: { ...sourceLayer.localeSources, [locale]: src } } as Partial<ImageLayer>);
-      else onChange({ src } as Partial<ImageLayer>);
+      else {
+        const image = new Image();
+        image.src = src;
+        await image.decode();
+        const fitted = keepsAspectRatio(layer)
+          ? fitImageFrame(layer as ImageLayer, image.naturalWidth, image.naturalHeight)
+          : layer;
+        onChange({ ...fitted, src } as Partial<ImageLayer>);
+      }
     }
     if (sourceLayer.type === 'device') {
       if (localized)
@@ -1568,6 +1518,19 @@ function Inspector({
         </button>
       </div>
 
+      {sourceLayer.type === 'image' && sourceLayer.src && (
+        <button
+          className="button ghost"
+          onClick={async () => {
+            const image = new Image();
+            image.src = sourceLayer.localeSources[locale] || sourceLayer.src;
+            await image.decode();
+            onChange(fitImageFrame(layer as ImageLayer, image.naturalWidth, image.naturalHeight));
+          }}
+        >
+          {t('Fit frame to image')}
+        </button>
+      )}
       {sourceLayer.type === 'device' && (
         <div className="device-composition-controls">
           {!foldOrientation && (
@@ -1614,18 +1577,27 @@ function Inspector({
           <NumericField label="X" value={layer.x} onChange={(value) => onChange({ x: value })} />
           <NumericField label="Y" value={layer.y} onChange={(value) => onChange({ y: value })} />
         </div>
+        <label className="switch-row aspect-lock">
+          <input
+            type="checkbox"
+            checked={keepsAspectRatio(sourceLayer)}
+            disabled={sourceLayer.type === 'device'}
+            onChange={(e) => onChange({ lockAspectRatio: e.target.checked })}
+          />
+          <span>{t('Lock aspect ratio')}</span>
+        </label>
         <div className="two-fields">
           <NumericField
             label={t('Width')}
             value={layer.width}
             min={1}
-            onChange={(value) => onChange({ width: Math.max(1, value) })}
+            onChange={(value) => onChange(resizeDimensions(layer, 'width', value))}
           />
           <NumericField
             label={t('Height')}
             value={layer.height}
             min={1}
-            onChange={(value) => onChange({ height: Math.max(1, value) })}
+            onChange={(value) => onChange(resizeDimensions(layer, 'height', value))}
           />
         </div>
         <div className="two-fields">
@@ -1679,24 +1651,21 @@ function Inspector({
           <label className="switch-row locale-override">
             <input
               type="checkbox"
+              className="native-switch"
               checked={hasTextOverride}
               onChange={(event) => toggleTextOverride(event.target.checked)}
             />
             <span>{t('Bu dile özel boyut ve konum')}</span>
           </label>
+          <p className="override-description">
+            {t(
+              hasTextOverride
+                ? 'This language has its own layout. Turn off to restore the shared layout.'
+                : 'Size and position are shared across languages.',
+            )}
+          </p>
           <Field label={t('Font family')}>
-            <select
-              value={layer.fontFamily}
-              onChange={(event) => onChange({ fontFamily: event.target.value })}
-            >
-              <option value={'-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'}>
-                {t('System Sans')}
-              </option>
-              <option value={'"Avenir Next", Avenir, sans-serif'}>Avenir Next</option>
-              <option value={'Arial, Helvetica, sans-serif'}>Arial</option>
-              <option value={'Georgia, serif'}>Georgia</option>
-              <option value={'"Times New Roman", serif'}>Times New Roman</option>
-            </select>
+            <FontPicker value={layer.fontFamily} onChange={(fontFamily) => onChange({ fontFamily })} />
           </Field>
           <div className="two-fields">
             <NumericField
@@ -1731,11 +1700,7 @@ function Inspector({
             />
           </div>
           <Field label={t('Color')}>
-            <input
-              type="color"
-              value={layer.color}
-              onChange={(event) => onChange({ color: event.target.value })}
-            />
+            <ColorField value={layer.color} onChange={(value) => onChange({ color: value })} />
           </Field>
           <div className="segmented">
             <button
@@ -2061,18 +2026,10 @@ function Inspector({
           </Field>
           <div className="two-fields">
             <Field label={t('Fill')}>
-              <input
-                type="color"
-                value={layer.fill}
-                onChange={(event) => onChange({ fill: event.target.value })}
-              />
+              <ColorField value={layer.fill} onChange={(value) => onChange({ fill: value })} />
             </Field>
             <Field label={t('Stroke')}>
-              <input
-                type="color"
-                value={layer.stroke}
-                onChange={(event) => onChange({ stroke: event.target.value })}
-              />
+              <ColorField value={layer.stroke} onChange={(value) => onChange({ stroke: value })} />
             </Field>
           </div>
           <div className="two-fields">
