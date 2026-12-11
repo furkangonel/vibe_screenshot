@@ -1,6 +1,28 @@
 export type Box = { x: number; y: number; width: number; height: number };
-export type Guide = { points: number[]; kind: 'align' | 'size' | 'spacing'; label?: string };
-type Reference = Box & { id: string };
+export type GuideAnchor = 'left' | 'horizontalCenter' | 'right' | 'top' | 'verticalCenter' | 'bottom';
+export type Guide = {
+  points: number[];
+  kind: 'align' | 'size' | 'spacing';
+  label?: string;
+  alignment?: { source: GuideAnchor; target: GuideAnchor; referenceId?: string; page: number };
+  labelAt?: [number, number];
+  markers?: [number, number][];
+  referenceIds?: string[];
+};
+type Reference = Box & { id: string; page?: number };
+type Axis = 'x' | 'y';
+
+const axisGeometry = {
+  x: { extent: 'width', cross: 'y', crossExtent: 'height', anchors: ['left', 'horizontalCenter', 'right'] },
+  y: { extent: 'height', cross: 'x', crossExtent: 'width', anchors: ['top', 'verticalCenter', 'bottom'] },
+} as const;
+const anchorFactors = [0, 0.5, 1];
+const linePoints = (axis: Axis, position: number, from: number, to: number) =>
+  axis === 'x' ? [position, from, position, to] : [from, position, to, position];
+const point = (axis: Axis, position: number, cross: number): [number, number] =>
+  axis === 'x' ? [position, cross] : [cross, position];
+const referencePage = (reference: Reference, pageWidth: number) =>
+  reference.page ?? Math.floor((reference.x + reference.width / 2) / pageWidth);
 
 export function snapPosition(
   box: Box,
@@ -11,82 +33,122 @@ export function snapPosition(
   tolerance: number,
   crossCanvas = true,
 ) {
-  const left = page * pageWidth;
-  const normalized = references.flatMap((target) => {
-    const pageX = Math.floor((target.x + target.width / 2) / pageWidth) * pageWidth;
-    return !crossCanvas && pageX !== left ? [] : [{ ...target, x: target.x - pageX + left }];
-  });
-  const xTargets = [
-    left,
-    left + pageWidth / 2,
-    left + pageWidth,
-    ...normalized.flatMap((r) => [r.x, r.x + r.width / 2, r.x + r.width]),
-  ];
-  const yTargets = [
-    0,
-    pageHeight / 2,
-    pageHeight,
-    ...normalized.flatMap((r) => [r.y, r.y + r.height / 2, r.y + r.height]),
-  ];
-  function closest(values: number[], targets: number[]) {
-    let result: { delta: number; target: number } | null = null;
-    for (const target of targets)
-      for (const value of values) {
-        const delta = target - value;
-        if (Math.abs(delta) <= tolerance && (!result || Math.abs(delta) < Math.abs(result.delta)))
-          result = { delta, target };
+  const pageBox = { x: page * pageWidth, y: 0, width: pageWidth, height: pageHeight };
+  const local = references.filter((reference) => referencePage(reference, pageWidth) === page);
+  const eligible = crossCanvas ? references : local;
+  const spacing = snapSpacing(box, local, tolerance);
+
+  function closest(axis: Axis) {
+    const { extent, cross, crossExtent, anchors } = axisGeometry[axis];
+    type Match = {
+      delta: number;
+      position: number;
+      targetPosition: number;
+      source: GuideAnchor;
+      target: GuideAnchor;
+      targetPage: number;
+      reference?: Reference;
+      distance: number;
+    };
+    let best: Match | undefined;
+    function consider(targetBox: Box, targetPage: number, reference?: Reference) {
+      // Cross-page vertical guides compare horizontal offsets relative to each
+      // screenshot, while horizontal guides share the same real y coordinate.
+      const projectedOffset = axis === 'x' ? (page - targetPage) * pageWidth : 0;
+      const distance = Math.max(
+        0,
+        targetBox[cross] - (box[cross] + box[crossExtent]),
+        box[cross] - (targetBox[cross] + targetBox[crossExtent]),
+      );
+      for (const [targetIndex, targetFactor] of anchorFactors.entries()) {
+        const targetPosition = targetBox[axis] + targetBox[extent] * targetFactor;
+        const position = targetPosition + projectedOffset;
+        for (const [sourceIndex, sourceFactor] of anchorFactors.entries()) {
+          if (!reference && sourceIndex !== targetIndex) continue;
+          const delta = position - (box[axis] + box[extent] * sourceFactor);
+          if (Math.abs(delta) > tolerance) continue;
+          const source = anchors[sourceIndex];
+          const target = anchors[targetIndex];
+          if (best) {
+            const difference = Math.abs(delta) - Math.abs(best.delta);
+            // For equally precise snaps, prefer the current screenshot,
+            // matching edges/centers, and the visually closest reference.
+            const priority = [
+              difference,
+              Number(targetPage !== page) - Number(best.targetPage !== page),
+              Number(source !== target) - Number(best.source !== best.target),
+              Number(!reference) - Number(!best.reference),
+              distance - best.distance,
+            ].find((value) => Math.abs(value) > 0.01);
+            if (priority === undefined || priority > 0) continue;
+          }
+          best = { delta, position, targetPosition, source, target, targetPage, reference, distance };
+        }
       }
-    return result;
+    }
+    consider(pageBox, page);
+    for (const reference of eligible) consider(reference, referencePage(reference, pageWidth), reference);
+    return best;
   }
-  const x = closest([box.x, box.x + box.width / 2, box.x + box.width], xTargets);
-  const y = closest([box.y, box.y + box.height / 2, box.y + box.height], yTargets);
-  let dx = x?.delta ?? 0,
-    dy = y?.delta ?? 0;
-  const spacing = snapSpacing(
-    box,
-    references.filter((r) => Math.floor((r.x + r.width / 2) / pageWidth) === page),
-    tolerance,
-  );
-  const useX = spacing.x && (!x || Math.abs(spacing.x.delta) < Math.abs(x.delta));
-  const useY = spacing.y && (!y || Math.abs(spacing.y.delta) < Math.abs(y.delta));
+
+  const x = closest('x');
+  const y = closest('y');
+  const gapX = spacing.x && (!x || Math.abs(spacing.x.delta) < Math.abs(x.delta)) ? spacing.x : null;
+  const gapY = spacing.y && (!y || Math.abs(spacing.y.delta) < Math.abs(y.delta)) ? spacing.y : null;
+  const dx = gapX?.delta ?? x?.delta ?? 0;
+  const dy = gapY?.delta ?? y?.delta ?? 0;
+  const moved = { ...box, x: box.x + dx, y: box.y + dy };
   const guides: Guide[] = [];
-  if (useX) {
-    dx = spacing.x!.delta;
-    guides.push(...spacing.x!.guides);
-  }
-  if (useY) {
-    dy = spacing.y!.delta;
-    guides.push(...spacing.y!.guides);
-  }
-  if (x && !useX) {
-    const matches = normalized.filter((r) =>
-      [r.x, r.x + r.width / 2, r.x + r.width].some((v) => Math.abs(v - x.target) < 0.01),
-    );
-    const pageGuide = [left, left + pageWidth / 2, left + pageWidth].includes(x.target);
+  for (const axis of ['x', 'y'] as const) {
+    const gap = axis === 'x' ? gapX : gapY;
+    if (gap) {
+      const crossDelta = axis === 'x' ? dy : dx;
+      guides.push(
+        ...gap.guides.map((guide) => ({
+          ...guide,
+          points: guide.points.map(
+            (value, index) => value + (index % 2 === (axis === 'x' ? 1 : 0) ? crossDelta : 0),
+          ),
+        })),
+      );
+      continue;
+    }
+    const match = axis === 'x' ? x : y;
+    if (!match) continue;
+    const { cross, crossExtent } = axisGeometry[axis];
+    const target = match.reference ?? pageBox;
+    const sourceMiddle = moved[cross] + moved[crossExtent] / 2;
+    const targetMiddle = target[cross] + target[crossExtent] / 2;
+    const sourcePoint = point(axis, match.position, sourceMiddle);
+    const targetPoint = point(axis, match.targetPosition, targetMiddle);
+    const projected = match.targetPosition !== match.position;
     guides.push({
       kind: 'align',
-      points: [
-        x.target,
-        pageGuide ? 0 : Math.min(box.y + dy, ...matches.map((r) => r.y)),
-        x.target,
-        pageGuide ? pageHeight : Math.max(box.y + dy + box.height, ...matches.map((r) => r.y + r.height)),
-      ],
+      points: linePoints(
+        axis,
+        match.position,
+        projected ? moved[cross] : Math.min(moved[cross], target[cross]),
+        projected
+          ? moved[cross] + moved[crossExtent]
+          : Math.max(moved[cross] + moved[crossExtent], target[cross] + target[crossExtent]),
+      ),
+      alignment: {
+        source: match.source,
+        target: match.target,
+        referenceId: match.reference?.id,
+        page: match.targetPage,
+      },
+      referenceIds: match.reference ? [match.reference.id] : [],
+      labelAt: point(axis, match.position, axis === 'x' ? moved.y : sourceMiddle),
+      markers: projected ? [sourcePoint] : [sourcePoint, targetPoint],
     });
-  }
-  if (y && !useY) {
-    const matches = normalized.filter((r) =>
-      [r.y, r.y + r.height / 2, r.y + r.height].some((v) => Math.abs(v - y.target) < 0.01),
-    );
-    const pageGuide = [0, pageHeight / 2, pageHeight].includes(y.target);
-    guides.push({
-      kind: 'align',
-      points: [
-        pageGuide ? left : Math.min(box.x + dx, ...matches.map((r) => r.x)),
-        y.target,
-        pageGuide ? left + pageWidth : Math.max(box.x + dx + box.width, ...matches.map((r) => r.x + r.width)),
-        y.target,
-      ],
-    });
+    if (projected) {
+      guides.push({
+        kind: 'align',
+        points: linePoints(axis, match.targetPosition, target[cross], target[cross] + target[crossExtent]),
+        markers: [targetPoint],
+      });
+    }
   }
   return { dx, dy, guides };
 }
@@ -107,12 +169,13 @@ export function snapSpacing(box: Box, references: Reference[], tolerance: number
     const before = peers.filter((r) => r[axis] + r[extent] <= box[axis] + tolerance).at(-1);
     const after = peers.find((r) => r[axis] >= box[axis] + box[extent] - tolerance);
     const candidates: Match[] = [];
-    const line = (from: number, to: number, gap: number): Guide => {
+    const line = (from: number, to: number, gap: number, referenceIds: string[]): Guide => {
       const mid = box[cross] + box[crossExtent] / 2;
       return {
         kind: 'spacing',
         points: axis === 'x' ? [from, mid, to, mid] : [mid, from, mid, to],
         label: String(Math.round(gap)),
+        referenceIds,
       };
     };
     if (before && after && before.id !== after.id) {
@@ -123,8 +186,8 @@ export function snapSpacing(box: Box, references: Reference[], tolerance: number
           delta: target - box[axis],
           gap,
           guides: [
-            line(before[axis] + before[extent], target, gap),
-            line(target + box[extent], after[axis], gap),
+            line(before[axis] + before[extent], target, gap, [before.id]),
+            line(target + box[extent], after[axis], gap, [after.id]),
           ],
         });
     }
@@ -144,10 +207,10 @@ export function snapSpacing(box: Box, references: Reference[], tolerance: number
           delta: target - box[axis],
           gap,
           guides: [
-            line(a[axis] + a[extent], b[axis], gap),
+            line(a[axis] + a[extent], b[axis], gap, [a.id, b.id]),
             neighbor === before
-              ? line(neighbor[axis] + neighbor[extent], target, gap)
-              : line(target + box[extent], neighbor[axis], gap),
+              ? line(neighbor[axis] + neighbor[extent], target, gap, [neighbor.id])
+              : line(target + box[extent], neighbor[axis], gap, [neighbor.id]),
           ],
         });
       }
@@ -168,6 +231,7 @@ export function snapSize(
   references: Reference[],
   tolerance: number,
   keepRatio: boolean,
+  dimension?: 'width' | 'height',
 ) {
   const matches = references
     .flatMap((reference) => [
@@ -179,7 +243,7 @@ export function snapSize(
         reference,
       },
     ])
-    .filter((match) => match.delta <= tolerance)
+    .filter((match) => match.delta <= tolerance && (!dimension || match.axis === dimension))
     .sort((a, b) => a.delta - b.delta);
   let nextWidth = width,
     nextHeight = height;

@@ -30,3 +30,34 @@ export const DEFAULT_LOCALES: LocaleDefinition[] = [
   { code: 'th', name: 'ไทย' },
   { code: 'hi', name: 'हिन्दी' },
 ];
+
+// Keep the existing default project columns. Additional App Store languages are opt-in.
+export const AVAILABLE_LOCALES: LocaleDefinition[] = [
+  ...DEFAULT_LOCALES,
+  { code: 'ar', name: 'العربية' },
+  { code: 'bn', name: 'বাংলা' },
+  { code: 'ca', name: 'Català' },
+  { code: 'hr', name: 'Hrvatski' },
+  { code: 'en-AU', name: 'English (Australia)' },
+  { code: 'en-CA', name: 'English (Canada)' },
+  { code: 'en-GB', name: 'English (U.K.)' },
+  { code: 'fr-CA', name: 'Français (Canada)' },
+  { code: 'gu', name: 'ગુજરાતી' },
+  { code: 'he', name: 'עברית' },
+  { code: 'kn', name: 'ಕನ್ನಡ' },
+  { code: 'ms', name: 'Bahasa Melayu' },
+  { code: 'ml', name: 'മലയാളം' },
+  { code: 'mr', name: 'मराठी' },
+  { code: 'or', name: 'ଓଡ଼ିଆ' },
+  { code: 'pa', name: 'ਪੰਜਾਬੀ' },
+  { code: 'sk', name: 'Slovenčina' },
+  { code: 'sl', name: 'Slovenščina' },
+  { code: 'es-MX', name: 'Español (México)' },
+  { code: 'ta', name: 'தமிழ்' },
+  { code: 'te', name: 'తెలుగు' },
+  { code: 'ur', name: 'اردو' },
+];
+
+export function textDirection(locale: string) {
+  return /^(ar|fa|he|ur)(-|$)/i.test(locale) ? 'rtl' : 'ltr';
+}

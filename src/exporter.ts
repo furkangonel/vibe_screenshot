@@ -1,3 +1,4 @@
+import { textDirection } from './locales';
 import { pageBackground } from './background';
 import { deviceLayout, traceDeviceDisplay } from './deviceLayout';
 import { drawDeviceScreen } from './deviceScreen';
@@ -238,7 +239,9 @@ async function drawLayer(
   if (layer.type === 'text') {
     const text = localizedText(project, layer.translationKey, locale);
     ctx.letterSpacing = `${layer.letterSpacing}px`;
-    const { size, lines } = layoutText(ctx, layer, text, locale);
+    const textLocale = project.copy[layer.translationKey]?.[locale] ? locale : project.defaultLocale;
+    ctx.direction = textDirection(textLocale);
+    const { size, lines } = layoutText(ctx, layer, text, textLocale);
     ctx.font = fontString(layer, size);
     ctx.fillStyle = layer.color;
     ctx.textBaseline = 'top';

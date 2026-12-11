@@ -125,9 +125,9 @@ const tools = [
   [
     'locales_set',
     'Set the enabled content languages using the supported locale catalog. Existing translation values are retained.',
-    { ...project, codes: z.array(id).min(1).max(28) },
+    { ...project, codes: z.array(id).min(1).max(100) },
   ],
-  ['locales_list', 'List the 28 supported content languages.', {}, true],
+  ['locales_list', 'List the available App Store content languages.', {}, true],
   [
     'preview_render',
     'Render a screenshot preview as an image (maximum 1200px). Indices are zero-based.',
@@ -142,7 +142,7 @@ const tools = [
   [
     'export_zip',
     'Export selected canvases and languages as a ZIP with a manifest into the app export folder.',
-    { ...project, documentIds: z.array(id).min(1), locales: z.array(id).min(1).max(28) },
+    { ...project, documentIds: z.array(id).min(1), locales: z.array(id).min(1).max(100) },
   ],
   [
     'export_project',

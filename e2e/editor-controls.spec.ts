@@ -194,6 +194,16 @@ test('shows center guides during dragging and size matching while resizing witho
       return (K.stages[0].findOne('.smart-guides') as Konva.Group).getChildren().length;
     });
   await expect.poll(guideCount).toBeGreaterThan(0);
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const K = (window as unknown as { Konva: typeof Konva }).Konva;
+        return (K.stages[0].findOne('.smart-guides') as Konva.Group)
+          .find('Text')
+          .map((node) => (node as Konva.Text).text());
+      }),
+    )
+    .toContain('Screenshot 1 · Horizontal center');
   await page.mouse.up();
   await expect.poll(guideCount).toBe(0);
   await expect(page.getByLabel('X', { exact: true })).toHaveValue('453');
@@ -215,7 +225,7 @@ test('shows center guides during dragging and size matching while resizing witho
         const K = (window as unknown as { Konva: typeof Konva }).Konva;
         return (K.stages[0].findOne('.smart-guides') as Konva.Group)
           .find('Text')
-          .some((n) => (n as Konva.Text).text().startsWith('W = 400'));
+          .some((n) => (n as Konva.Text).text() === 'Width · 400 px');
       }),
     )
     .toBe(true);
@@ -395,4 +405,25 @@ test('exports landscape screenshots upright and crops the casing and screen as o
   ]);
   expect(result.center).toEqual(result.expectedCenter);
   expect(result.width).toBe(result.expectedWidth);
+});
+
+test('inserts a one-line text box and enables an App Store language on an existing project', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New project', exact: true }).click();
+  await page.getByLabel('Name your project').fill('Store languages');
+  await page.getByRole('button', { name: 'Create project', exact: true }).click();
+  await page.getByRole('button', { name: 'Text', exact: true }).click();
+  await expect(page.getByLabel('Height', { exact: true })).toHaveValue('82');
+  await page.getByRole('button', { name: 'Localizations', exact: true }).click();
+  await page.getByLabel('Add language', { exact: true }).selectOption('ar');
+  const field = page.getByRole('textbox', { name: 'shot_01_headline · ar', exact: true });
+  await expect(field).toHaveAttribute('dir', 'rtl');
+  await field.fill('فيديو أقصر');
+  await expect(page.locator('.save-state')).toContainText('Saved on this device');
+  await page.reload();
+  await page.getByRole('button', { name: 'Open project: Store languages', exact: true }).click();
+  await page.getByRole('button', { name: 'Localizations', exact: true }).click();
+  await expect(field).toHaveValue('فيديو أقصر');
 });

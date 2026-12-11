@@ -81,7 +81,7 @@ Mutations are validated before they reach the workspace. Omitted fields are pres
 | `localizations_get`   | Read   | Read the localization matrix and translation key order.                                                                                           |
 | `localizations_set`   | Edit   | Merge translations by key and locale. Existing translations are preserved.                                                                        |
 | `locales_set`         | Edit   | Set the enabled content languages using the supported locale catalog. Existing translation values are retained.                                   |
-| `locales_list`        | Read   | List the 28 supported content languages.                                                                                                          |
+| `locales_list`        | Read   | List the available App Store content languages.                                                                                                   |
 | `preview_render`      | Read   | Render a screenshot preview as an image (maximum 1200px). Indices are zero-based.                                                                 |
 | `export_png`          | Edit   | Export a full-resolution opaque PNG into the app export folder. Returns its local path; does not overwrite files.                                 |
 | `export_zip`          | Edit   | Export selected canvases and languages as a ZIP with a manifest into the app export folder.                                                       |

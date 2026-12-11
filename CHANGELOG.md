@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026.12.12
+
+- Added the remaining App Store languages, including Arabic and Odia, and a language picker for existing projects.
+- Clarified smart guides with labeled alignment targets, reference outlines, and page-aware matching.
+- Made new text boxes one line tall at their starting font size.
+
 ## 2026.12.2
 
 - Updated the transitive `cross-spawn` dependency to the patched 7.1.2 release, resolving GHSA-ghv9-86vm-4v8m and restoring the release dependency audit.

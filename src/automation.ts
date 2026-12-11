@@ -6,7 +6,7 @@ import { createOutputDocument } from './defaultProject';
 import { getDevice } from './devices';
 import { getPreset, OUTPUT_PRESETS } from './presets';
 import { parseProject, validateCopy } from './projectValidation';
-import { DEFAULT_LOCALES } from './locales';
+import { AVAILABLE_LOCALES } from './locales';
 import { cropDevice, orientDevice, resetDeviceCrop } from './deviceLayout';
 import { moveScreenshot } from './editorActions';
 import { updateTextLayerForLocale } from './layerUtils';
@@ -55,10 +55,17 @@ function mutateAutomation(project: ScreenshotProject, method: string, args: Args
       ...new Set([...(project.copyOrder ?? Object.keys(original.copy)), ...Object.keys(copy)]),
     ];
   } else if (method === 'locales_set') {
-    if (!Array.isArray(args.codes) || !args.codes.length || new Set(args.codes).size !== args.codes.length)
+    if (
+      !Array.isArray(args.codes) ||
+      !args.codes.length ||
+      args.codes.length > 100 ||
+      new Set(args.codes).size !== args.codes.length
+    )
       throw new Error('Choose unique supported locale codes.');
+    const existingLocales = project.locales;
     project.locales = args.codes.map((code) => {
-      const locale = DEFAULT_LOCALES.find((l) => l.code === code);
+      const locale =
+        existingLocales.find((l) => l.code === code) ?? AVAILABLE_LOCALES.find((l) => l.code === code);
       if (!locale) throw new Error('Unknown content language.');
       return locale;
     });
@@ -110,21 +117,26 @@ function mutateAutomation(project: ScreenshotProject, method: string, args: Args
         locked: false,
       };
       let defaults: Args;
-      if (type === 'text')
+      if (type === 'text') {
+        const fontSize = 72;
+        const lineHeight = 1.1;
         defaults = {
           translationKey: '',
           fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
-          fontSize: 72,
+          height: Math.ceil(
+            Number(properties.fontSize ?? fontSize) * Number(properties.lineHeight ?? lineHeight),
+          ),
+          fontSize,
           fontWeight: 700,
           color: '#172033',
           align: 'center',
-          lineHeight: 1.1,
+          lineHeight,
           letterSpacing: 0,
           autoFit: true,
           minFontSize: 24,
           localeOverrides: {},
         };
-      else if (type === 'device') {
+      } else if (type === 'device') {
         const device = getDevice(String(properties.deviceId || 'iphone-18-pro'));
         if (properties.deviceId && device.id !== properties.deviceId) throw new Error('Unknown device ID.');
         defaults = {

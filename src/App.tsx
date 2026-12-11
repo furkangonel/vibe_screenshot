@@ -535,6 +535,8 @@ function App() {
     let key = `text_${index}`;
     while (project!.copy[key]) key = `text_${++index}`;
     const width = currentDocument!.width * 0.68;
+    const fontSize = Math.round(currentDocument!.width * 0.065);
+    const lineHeight = 1.05;
     const pageX = activePage * currentDocument!.width;
     addLayer(
       {
@@ -545,17 +547,17 @@ function App() {
         x: pageX + currentDocument!.width * 0.16,
         y: currentDocument!.height * 0.12,
         width,
-        height: currentDocument!.height * 0.18,
+        height: Math.ceil(fontSize * lineHeight),
         rotation: 0,
         opacity: 1,
         visible: true,
         locked: false,
         fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
-        fontSize: Math.round(currentDocument!.width * 0.065),
+        fontSize,
         fontWeight: 700,
         color: '#172033',
         align: 'center',
-        lineHeight: 1.05,
+        lineHeight,
         letterSpacing: -1,
         autoFit: true,
         minFontSize: 24,

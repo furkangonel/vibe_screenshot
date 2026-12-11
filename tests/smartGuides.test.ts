@@ -50,3 +50,30 @@ it('extends an existing equal gap and draws finite peer alignment guides', () =>
   expect(result.dx).toBe(-2);
   expect(result.guides.filter((g) => g.kind === 'align')[0].points).toEqual([100, 300, 100, 700]);
 });
+
+it('names the nearest precise reference and the two anchors being aligned', () => {
+  const box = { x: 302, y: 400, width: 100, height: 80 };
+  const distant = { id: 'distant', x: 300, y: 900, width: 90, height: 90 };
+  const near = { id: 'near', x: 300, y: 270, width: 120, height: 90 };
+  const result = snapPosition(box, [distant, near], 1000, 1800, 0, 5);
+  expect(result.dx).toBe(-2);
+  expect(result.guides[0]).toMatchObject({
+    alignment: { source: 'left', target: 'left', referenceId: 'near', page: 0 },
+    referenceIds: ['near'],
+    markers: [
+      [300, 440],
+      [300, 315],
+    ],
+  });
+});
+
+it('draws cross-page x alignment on both actual layers and honors a clipped layer page', () => {
+  const box = { x: 252, y: 480, width: 100, height: 100 };
+  const reference = { id: 'clipped', x: 1250, y: 200, width: 1600, height: 100, page: 1 };
+  const result = snapPosition(box, [reference], 1000, 1800, 0, 5);
+  expect(result.dx).toBe(-2);
+  expect(result.guides).toMatchObject([
+    { points: [250, 480, 250, 580], alignment: { referenceId: 'clipped', page: 1 } },
+    { points: [1250, 200, 1250, 300] },
+  ]);
+});
