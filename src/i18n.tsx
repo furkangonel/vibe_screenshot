@@ -3,6 +3,13 @@ import { readPreference, writePreference } from './storage';
 export type Language = 'en' | 'tr';
 // The source phrase is a stable key. Both languages are explicit and checked in tests.
 export const messages: Record<string, [string, string]> = {
+  'Left edge': ['Left edge', 'Sol kenar'],
+  'Right edge': ['Right edge', 'Sağ kenar'],
+  'Top edge': ['Top edge', 'Üst kenar'],
+  'Bottom edge': ['Bottom edge', 'Alt kenar'],
+  'Horizontal center': ['Horizontal center', 'Yatay merkez'],
+  'Vertical center': ['Vertical center', 'Dikey merkez'],
+  'Add language': ['Add language', 'Dil ekle'],
   'Add image here': ['Add image here', 'Buraya görsel ekle'],
   'Top layers appear in front. Drag to arrange.': [
     'Top layers appear in front. Drag to arrange.',

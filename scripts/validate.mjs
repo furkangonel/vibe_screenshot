@@ -34,8 +34,8 @@ for (const [id, [width, height]] of Object.entries(expectedPresets)) {
 
 const localeSource = fs.readFileSync(path.join(root, 'src/locales.ts'), 'utf8');
 const localeCodes = Array.from(localeSource.matchAll(/code: '([^']+)'/g), (match) => match[1]);
-if (localeCodes.length !== 28 || new Set(localeCodes).size !== 28) {
-  throw new Error(`28 benzersiz locale bekleniyordu, ${localeCodes.length} bulundu.`);
+if (localeCodes.length !== 50 || new Set(localeCodes).size !== 50) {
+  throw new Error(`50 benzersiz locale bekleniyordu, ${localeCodes.length} bulundu.`);
 }
 
 const deviceSource = fs.readFileSync(path.join(root, 'src/devices.ts'), 'utf8');

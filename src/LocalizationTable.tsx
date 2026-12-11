@@ -5,6 +5,7 @@ import FileDrop from './FileDrop';
 import { copyKeys, deleteCopyKeys, moveCopyKey } from './editorActions';
 import { readFileAsText } from './files';
 import { useI18n } from './i18n';
+import { AVAILABLE_LOCALES, textDirection } from './locales';
 import { validateCopy, validateLocales } from './projectValidation';
 import { downloadBlob } from './storage';
 import type { ScreenshotProject } from './types';
@@ -51,6 +52,9 @@ export default function LocalizationTable({
   const [deleting, setDeleting] = useState<string[]>([]);
   const [dragging, setDragging] = useState<string | null>(null);
   const keys = copyKeys(project);
+  const languagesToAdd = AVAILABLE_LOCALES.filter(
+    (language) => !project.locales.some((locale) => locale.code === language.code),
+  );
   const selection = selected.filter((key) => keys.includes(key));
   const references = project.documents
     .flatMap((d) => d.layers)
@@ -129,6 +133,29 @@ export default function LocalizationTable({
             </p>
           </div>
           <div className="localization-actions">
+            <select
+              className="add-localization"
+              aria-label={t('Add language')}
+              disabled={!languagesToAdd.length || project.locales.length >= 100}
+              value=""
+              onChange={(event) => {
+                const language = languagesToAdd.find((item) => item.code === event.target.value);
+                if (!language) return;
+                const locales = [...project.locales];
+                const primaryIndex = locales.findIndex((item) => item.code === project.defaultLocale);
+                locales.splice(primaryIndex + 1, 0, language);
+                onChange({ ...project, locales });
+              }}
+            >
+              <option value="" disabled>
+                {t('Add language')}
+              </option>
+              {languagesToAdd.map((language) => (
+                <option key={language.code} value={language.code}>
+                  {language.name} · {language.code}
+                </option>
+              ))}
+            </select>
             {!!selection.length && (
               <button className="button secondary danger-action" onClick={() => setDeleting(selection)}>
                 <Trash2 size={15} />
@@ -273,6 +300,8 @@ export default function LocalizationTable({
                     <td key={l.code}>
                       <textarea
                         rows={3}
+                        lang={l.code}
+                        dir={textDirection(l.code)}
                         aria-label={`${key} · ${l.code}`}
                         value={project.copy[key]?.[l.code] ?? ''}
                         placeholder={

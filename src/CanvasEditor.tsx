@@ -1,3 +1,4 @@
+import { textDirection } from './locales';
 import { locateDrop, type DropTarget } from './dropTarget';
 import { pageBackground } from './background';
 import { keepsAspectRatio } from './geometry';
@@ -118,7 +119,7 @@ function imagePlacement(
   };
 }
 
-function fitText(layer: Extract<EditorLayer, { type: 'text' }>, text: string) {
+function fitText(layer: Extract<EditorLayer, { type: 'text' }>, text: string, direction: string) {
   if (!layer.autoFit) return layer.fontSize;
   const minimum = Math.min(layer.fontSize, layer.minFontSize);
   let fontSize = layer.fontSize;
@@ -131,6 +132,7 @@ function fitText(layer: Extract<EditorLayer, { type: 'text' }>, text: string) {
       fontStyle: String(layer.fontWeight),
       lineHeight: layer.lineHeight,
       wrap: 'word',
+      direction,
       letterSpacing: layer.letterSpacing,
     });
     const fits = node.height() <= layer.height;
@@ -212,7 +214,10 @@ function TextNode({ layer: rawLayer, project, locale, onSelect, onChange }: Node
   const layer = effectiveLayer(rawLayer, locale);
   if (layer.type !== 'text') return null;
   const text = localizedText(project, layer.translationKey, locale);
-  const fontSize = fitText(layer, text);
+  const direction = textDirection(
+    project.copy[layer.translationKey]?.[locale] ? locale : project.defaultLocale,
+  );
+  const fontSize = fitText(layer, text, direction);
   return (
     <CommonNode layer={layer} onSelect={onSelect} onChange={onChange}>
       <Text
@@ -224,6 +229,7 @@ function TextNode({ layer: rawLayer, project, locale, onSelect, onChange }: Node
         fontSize={fontSize}
         fontStyle={String(layer.fontWeight)}
         align={layer.align}
+        direction={direction}
         lineHeight={layer.lineHeight}
         letterSpacing={layer.letterSpacing}
         wrap="word"

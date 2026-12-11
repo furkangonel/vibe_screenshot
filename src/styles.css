@@ -861,7 +861,17 @@ input[type='range'] {
 }
 .localization-actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 7px;
+}
+.add-localization {
+  max-width: 200px;
+  padding: 0 8px;
+  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
 }
 .matrix-wrap {
   overflow: auto;

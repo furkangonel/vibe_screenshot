@@ -6,7 +6,7 @@ import { desktop } from './desktop';
 import { applyAutomation, withoutImages } from './automation';
 import { DEVICES } from './devices';
 import { OUTPUT_PRESETS } from './presets';
-import { DEFAULT_LOCALES } from './locales';
+import { AVAILABLE_LOCALES } from './locales';
 import { createDefaultProject } from './defaultProject';
 import { parseProject } from './projectValidation';
 import { migrateProject } from './projectMigration';
@@ -47,7 +47,7 @@ export function useDesktopAutomation(workspace: ReturnType<typeof useWorkspace>,
         if (method === 'presets_list') return OUTPUT_PRESETS;
         if (method === 'devices_list')
           return DEVICES.map((d) => ({ ...d, colors: d.colors.map(({ id, label }) => ({ id, label })) }));
-        if (method === 'locales_list') return DEFAULT_LOCALES;
+        if (method === 'locales_list') return AVAILABLE_LOCALES;
         if (method === 'projects_list')
           return ws.entries.map((e) => ({
             id: e.id,
