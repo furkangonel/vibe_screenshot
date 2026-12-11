@@ -16,4 +16,4 @@ Clean public builds use the original SVG artwork. Optional photographic local ar
 
 Documentation captures use only the fictional Daylight demo, drawn in `src/demoProject.ts`, in a new browser profile. The connection screenshot is explicitly illustrative. No personal app screenshots or project data are used.
 
-Windows and Linux packages are built and tested on their native GitHub Actions runners by the release workflow. A successful local macOS test does not establish Windows or Linux compatibility; their workflow jobs must pass before a release is published. All installers remain unsigned and macOS builds are not notarized.
+The release workflow builds Windows and Linux packages on native GitHub Actions runners. Publishing depends on successful builds for all supported platforms. Packaged smoke tests can be run separately. All installers remain unsigned and macOS builds are not notarized.

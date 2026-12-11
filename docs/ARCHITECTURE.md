@@ -30,4 +30,4 @@ A tool call travels through named IPC to `useDesktopAutomation.ts`. Read operati
 
 Electron Builder packages the renderer, desktop scripts, and production dependencies. Public CI builds contain original repository SVG frames. Optional private artwork under `.local/` is neither committed nor present in clean CI builds.
 
-The tag release workflow verifies the code, builds macOS arm64/x64, Windows x64, and Linux x64 installers, and publishes a GitHub release only after all platform builds succeed. Documentation imagery is generated from `demoProject.ts` in a clean test profile.
+The tag release workflow validates the version, builds macOS arm64/x64, Windows x64, and Linux x64 installers, and publishes a GitHub release only after all platform builds succeed. Documentation imagery is generated from `demoProject.ts` in a clean test profile.
