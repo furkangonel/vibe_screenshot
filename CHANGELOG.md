@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026.12.13
+
+- Added one Mac entry in the Output picker with a separate size selector for 2880 × 1800, 2560 × 1600, 1440 × 900 and 1280 × 800 screenshots. The default is 2880 × 1800.
+- Each Mac size keeps its own canvas, screenshots, localized images and layout. Canvases are created on demand in both existing and new projects without changing previous work.
+- Mac canvases start without a device mockup. Drop or upload window screenshots directly, then export opaque PNGs at the exact selected size or include multiple sizes in a ZIP.
+
 ## 2026.12.12
 
 - Added the remaining App Store languages, including Arabic and Odia, and a language picker for existing projects.

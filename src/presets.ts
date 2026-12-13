@@ -1,5 +1,28 @@
 import type { OutputPreset } from './types';
 
+// Separate canvases preserve each size's images, copy layout and page count.
+// The output picker presents these together under one Mac entry.
+export const MAC_PRESETS: OutputPreset[] = [
+  [2880, 1800],
+  [2560, 1600],
+  [1440, 900],
+  [1280, 800],
+].map(([width, height]) => ({
+  id: `mac-${width}x${height}`,
+  label: `Mac · ${width} × ${height}`,
+  group: 'Mac screenshots',
+  width,
+  height,
+  kind: 'screenshots',
+  maxPages: 10,
+  notes: 'Mac screenshot canvas. Add a window screenshot directly; no device frame is needed.',
+  extension: 'png',
+}));
+
+export function isMacPreset(id: string) {
+  return MAC_PRESETS.some((preset) => preset.id === id);
+}
+
 export const OUTPUT_PRESETS: OutputPreset[] = [
   {
     id: 'iphone-63-portrait',
@@ -123,6 +146,7 @@ export const OUTPUT_PRESETS: OutputPreset[] = [
       extension: 'png',
     })),
   ),
+  ...MAC_PRESETS,
 ];
 
 export function getPreset(id: string) {

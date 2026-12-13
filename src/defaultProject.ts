@@ -1,7 +1,7 @@
 import { DEVICES } from './devices';
 import { createId } from './id';
 import { DEFAULT_LOCALES } from './locales';
-import { OUTPUT_PRESETS } from './presets';
+import { isMacPreset, OUTPUT_PRESETS } from './presets';
 import type {
   CopyTable,
   DeviceLayer,
@@ -241,12 +241,14 @@ function buildCreativeLayers(width: number, height: number): EditorLayer[] {
 
 export function createOutputDocument(presetId: string, examples = true): LayoutDocument {
   const preset = OUTPUT_PRESETS.find((item) => item.id === presetId)!;
-  const pageCount = examples && preset.kind === 'screenshots' ? 6 : 1;
-  const layers = !examples
-    ? []
-    : preset.kind === 'screenshots'
-      ? buildScreenshotLayers(preset.width, preset.height, preset.id, pageCount)
-      : buildCreativeLayers(preset.width, preset.height);
+  const mac = isMacPreset(presetId);
+  const pageCount = examples && !mac && preset.kind === 'screenshots' ? 6 : 1;
+  const layers =
+    !examples || mac
+      ? []
+      : preset.kind === 'screenshots'
+        ? buildScreenshotLayers(preset.width, preset.height, preset.id, pageCount)
+        : buildCreativeLayers(preset.width, preset.height);
 
   return {
     id: createId('layout'),
@@ -256,7 +258,7 @@ export function createOutputDocument(presetId: string, examples = true): LayoutD
     height: preset.height,
     kind: preset.kind,
     pageCount,
-    enabled: preset.store !== 'google-play' && !preset.id.includes('landscape'),
+    enabled: !mac && preset.store !== 'google-play' && !preset.id.includes('landscape'),
     background: {
       type: 'linear',
       color: '#f5f7fb',
@@ -278,7 +280,9 @@ export function createDefaultProject(): ScreenshotProject {
     defaultLocale: 'en-US',
     locales: DEFAULT_LOCALES,
     copy: structuredClone(starterCopy),
-    documents: OUTPUT_PRESETS.map((preset) => createOutputDocument(preset.id)),
+    documents: OUTPUT_PRESETS.filter((preset) => !isMacPreset(preset.id)).map((preset) =>
+      createOutputDocument(preset.id),
+    ),
     updatedAt: new Date().toISOString(),
   };
 }
