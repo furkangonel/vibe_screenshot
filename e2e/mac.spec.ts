@@ -64,7 +64,11 @@ test('one Mac output preserves independent sizes, imported work and uploaded scr
   await expect(page.locator('.layer-row')).toHaveCount(1);
 
   await page.getByRole('button', { name: 'Projects', exact: true }).click();
-  await page.getByLabel('Save on this device').check();
+  // This controlled switch becomes checked only after its IndexedDB write commits.
+  // Playwright's check() asserts immediately after clicking, before that async commit.
+  const saveOnDevice = page.getByLabel('Save on this device');
+  await saveOnDevice.click();
+  await expect(saveOnDevice).toBeChecked();
   await openStudio(page);
   await expect(page.locator('.save-state')).toContainText('Saved on this device');
   await page.getByRole('button', { name: 'Project', exact: true }).click();
