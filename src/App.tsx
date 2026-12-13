@@ -49,7 +49,7 @@ import { DEFAULT_FOLD_ANGLE, foldOrientationForMode, getHalfFoldedCanvasSize } f
 import { exportProjectZip, exportSinglePage } from './exporter';
 import { createId } from './id';
 import { effectiveLayer, isLayerAcrossSeam, updateTextLayerForLocale } from './layerUtils';
-import { getPreset, OUTPUT_PRESETS, validateOutputSize } from './presets';
+import { getPreset, isMacPreset, MAC_PRESETS, OUTPUT_PRESETS, validateOutputSize } from './presets';
 import { createOutputDocument } from './defaultProject';
 import { migrateProject, needsDuoOutputMigration } from './projectMigration';
 import { downloadBlob, readPreference, writePreference } from './storage';
@@ -178,6 +178,7 @@ function App() {
   }
   const [notice, setNotice] = useState('');
   const [documentId, setDocumentId] = useState('');
+  const [lastMacId, setLastMacId] = useState('');
   const [locale, setLocale] = useState('en-US');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [activePage, setActivePage] = useState(0);
@@ -734,6 +735,33 @@ function App() {
     currentDocument.height,
   );
   const isDuoOutput = currentDocument.presetId === 'iphone-duo-portrait';
+  const isMacOutput = isMacPreset(currentDocument.presetId);
+
+  function selectOutput(value: string) {
+    if (value === 'mac') {
+      const macDocuments = project!.documents.filter((document) => isMacPreset(document.presetId));
+      value =
+        macDocuments.find((document) => document.id === lastMacId)?.id ??
+        macDocuments[0]?.id ??
+        `new:${MAC_PRESETS[0].id}`;
+    }
+    if (value.startsWith('new:')) {
+      const presetId = value.slice(4);
+      const existing = project!.documents.find((document) => document.presetId === presetId);
+      const document = existing ?? { ...createOutputDocument(presetId, false), enabled: true };
+      if (!existing)
+        updateProject((current) => ({ ...current, documents: [...current.documents, document] }));
+      value = document.id;
+      if (isMacPreset(presetId)) setLastMacId(value);
+    } else if (
+      project!.documents.some((document) => document.id === value && isMacPreset(document.presetId))
+    ) {
+      setLastMacId(value);
+    }
+    setDocumentId(value);
+    setSelectedId(null);
+    setActivePage(0);
+  }
 
   return (
     <FileDrop
@@ -942,26 +970,17 @@ function App() {
                 </div>
                 <select
                   aria-label={t('Output')}
-                  value={currentDocument.id}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    if (value.startsWith('new:')) {
-                      const document = { ...createOutputDocument(value.slice(4), false), enabled: true };
-                      updateProject((current) => ({
-                        ...current,
-                        documents: [...current.documents, document],
-                      }));
-                      setDocumentId(document.id);
-                    } else setDocumentId(value);
-                    setSelectedId(null);
-                    setActivePage(0);
-                  }}
+                  value={isMacOutput ? 'mac' : currentDocument.id}
+                  onChange={(event) => selectOutput(event.target.value)}
                 >
-                  {project.documents.map((document) => (
-                    <option key={document.id} value={document.id}>
-                      {t(document.name)}
-                    </option>
-                  ))}
+                  {project.documents
+                    .filter((document) => !isMacPreset(document.presetId))
+                    .map((document) => (
+                      <option key={document.id} value={document.id}>
+                        {t(document.name)}
+                      </option>
+                    ))}
+                  <option value="mac">Mac</option>
                   <optgroup label={t('Add Google Play canvas')}>
                     {OUTPUT_PRESETS.filter(
                       (preset) =>
@@ -974,6 +993,26 @@ function App() {
                     ))}
                   </optgroup>
                 </select>
+                {isMacOutput && (
+                  <Field
+                    label={t('Mac screenshot size')}
+                    hint={t('Each size keeps its own screenshots and layout.')}
+                  >
+                    <select value={currentDocument.id} onChange={(event) => selectOutput(event.target.value)}>
+                      {MAC_PRESETS.map((preset) => {
+                        const document = project.documents.find(
+                          (document) => document.presetId === preset.id,
+                        );
+                        return (
+                          <option key={preset.id} value={document?.id ?? `new:${preset.id}`}>
+                            {preset.width} × {preset.height}
+                            {preset.id === MAC_PRESETS[0].id ? ` · ${t('Recommended')}` : ''}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </Field>
+                )}
                 <div className="dimension-row">
                   <span>
                     {currentDocument.width} × {currentDocument.height}
@@ -984,6 +1023,12 @@ function App() {
                       : `${currentDocument.pageCount} ${t('screenshots')}`}
                   </span>
                 </div>
+
+                {isMacOutput && (
+                  <p className="output-hint">
+                    {t('Drop or upload a window screenshot. No device frame is needed.')}
+                  </p>
+                )}
 
                 {isDuoOutput && (
                   <div className="duo-output-contract">
@@ -2104,6 +2149,30 @@ function ExportDialog({
     }
   }
 
+  function outputChoice(document: LayoutDocument) {
+    return (
+      <label className="check-row" key={document.id}>
+        <input
+          type="checkbox"
+          checked={documentIds.includes(document.id)}
+          onChange={(event) =>
+            setDocumentIds((current) =>
+              event.target.checked ? [...current, document.id] : current.filter((id) => id !== document.id),
+            )
+          }
+        />
+        <span>
+          <strong>
+            {isMacPreset(document.presetId) ? `${document.width} × ${document.height}` : t(document.name)}
+          </strong>
+          <small>
+            {document.width}×{document.height} · {document.pageCount} {t('file')}
+          </small>
+        </span>
+      </label>
+    );
+  }
+
   return (
     <Dialog title={t('Exact export')} onClose={onClose} busy={Boolean(progress)} wide>
       <div className="export-dialog-body">
@@ -2178,27 +2247,13 @@ function ExportDialog({
               </button>
             </div>
             <div className="export-output-list">
-              {project.documents.map((document) => (
-                <label className="check-row" key={document.id}>
-                  <input
-                    type="checkbox"
-                    checked={documentIds.includes(document.id)}
-                    onChange={(event) =>
-                      setDocumentIds((current) =>
-                        event.target.checked
-                          ? [...current, document.id]
-                          : current.filter((id) => id !== document.id),
-                      )
-                    }
-                  />
-                  <span>
-                    <strong>{t(document.name)}</strong>
-                    <small>
-                      {document.width}×{document.height} · {document.pageCount} {t('file')}
-                    </small>
-                  </span>
-                </label>
-              ))}
+              {project.documents.filter((document) => !isMacPreset(document.presetId)).map(outputChoice)}
+              {project.documents.some((document) => isMacPreset(document.presetId)) && (
+                <fieldset className="export-mac-group">
+                  <legend>Mac</legend>
+                  {project.documents.filter((document) => isMacPreset(document.presetId)).map(outputChoice)}
+                </fieldset>
+              )}
             </div>
           </section>
         </div>

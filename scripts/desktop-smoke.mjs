@@ -140,8 +140,41 @@ try {
   await reopened.getByRole('button', { name: 'Phone · 6.3″', exact: true }).click();
   await expect(reopened.getByLabel('Device orientation', { exact: true })).toHaveValue('landscape');
   await expect(reopened.getByRole('button', { name: 'Reset crop', exact: true })).toBeVisible();
+  const output = reopened.getByRole('combobox', { name: 'Output', exact: true });
+  await output.selectOption('mac');
+  const macSize = reopened.getByRole('combobox', { name: /^Mac screenshot size/ });
+  await expect(macSize.locator('option:checked')).toHaveText('2880 × 1800 · Recommended');
+  await expect(reopened.locator('.layer-row')).toHaveCount(0);
+  await macSize.selectOption({ label: '1280 × 800' });
+  await expect(reopened.locator('.dimension-row')).toContainText('1280 × 800');
+  await expect(output.locator('option[value="mac"]')).toHaveCount(1);
+  await expect
+    .poll(() =>
+      reopened.evaluate(async () => {
+        const database = await new Promise((resolve, reject) => {
+          const request = indexedDB.open('vibe-screenshots-db');
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+        try {
+          const entries = await new Promise((resolve, reject) => {
+            const request = database.transaction('library', 'readonly').objectStore('library').getAll();
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+          });
+          return entries
+            .find((entry) => entry.project.name === 'Desktop smoke')
+            ?.project.documents.filter((document) => document.presetId.startsWith('mac-')).length;
+        } finally {
+          database.close();
+        }
+      }),
+    )
+    .toBe(2);
   expect(errors).toEqual([]);
-  console.log('PASS: desktop startup, sandbox, secure origin, local frames, project save and relaunch.');
+  console.log(
+    'PASS: desktop startup, sandbox, secure origin, local frames, project save/relaunch and Mac size selection.',
+  );
 } finally {
   if (app)
     await closeTestApp(app).catch((error) => {

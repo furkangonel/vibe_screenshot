@@ -1084,6 +1084,30 @@ kbd {
   font-size: 11px;
   border-radius: 5px;
 }
+.output-section .output-hint {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.output-section > .field {
+  margin-top: 12px;
+}
+
+.export-mac-group {
+  margin: 8px 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.export-mac-group legend {
+  padding: 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
 .output-section .dimension-row {
   margin-top: 10px;
   font-size: 10px;

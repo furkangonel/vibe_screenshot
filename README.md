@@ -35,6 +35,8 @@ _Every screen shown here was drawn for the fictional Daylight demo. No personal 
 
 Creative presets are also included at 3840 × 1646, 3840 × 2560, and 5244 × 2950. Android presets support up to eight screenshots; App Store screenshot presets support up to ten. Existing projects add Android canvases on demand from the Output picker.
 
+For macOS, select **Output → Mac**, then choose **2880 × 1800** (recommended default), **2560 × 1600**, **1440 × 900** or **1280 × 800**. Each size creates its own canvas on demand and retains its images and layout when switching sizes. Drop or upload a window screenshot directly; no device mockup is added. Export one PNG or select multiple Mac sizes under Mac in the ZIP export dialog.
+
 Android resolutions are working presets, not mandatory device-specific sizes. Generic device names and internal IDs do not certify real hardware. Check [Apple’s screenshot specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/) and [Google Play’s preview asset guidelines](https://support.google.com/googleplay/android-developer/answer/9866151) before submitting.
 </details>
 

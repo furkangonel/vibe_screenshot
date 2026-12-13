@@ -1,5 +1,11 @@
 # Verification
 
+## Release 2026.12.13
+
+Validated with Node.js 24.21.0 on macOS arm64: lint, TypeScript, 80 unit tests, 35 browser tests and a production build. The Electron smoke test also passes with a disposable profile, including Mac size selection, committed saves and clean shutdown.
+
+Mac coverage checks all four accepted sizes, the single Output entry and nested size picker, independent canvases, preservation of imported projects, image upload, saved-project reload, Turkish controls, grouped multi-size ZIP export and PNG headers. Full-resolution pixel checks verify frameless localized images at every corner with opaque alpha for all four sizes.
+
 ## Release 2026.12.2
 
 Local validation covers 76 unit tests and 32 browser tests, plus the actual macOS application package. New coverage checks independent page backgrounds and exported pixels, native text clipboard handling, layer insertion and undo, language-layout resets, deduplicated assets, version-2 library upgrades, 200-operation atomic batches, and responsive reads while the write queue is full. Packaged MCP checks also exercise reusable images, bounded image responses, one-step batch undo/redo, and all export formats.

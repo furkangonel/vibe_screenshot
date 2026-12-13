@@ -3,6 +3,21 @@ import { readPreference, writePreference } from './storage';
 export type Language = 'en' | 'tr';
 // The source phrase is a stable key. Both languages are explicit and checked in tests.
 export const messages: Record<string, [string, string]> = {
+  'Mac screenshot size': ['Mac screenshot size', 'Mac görsel boyutu'],
+  'Each size keeps its own screenshots and layout.': [
+    'Each size keeps its own screenshots and layout.',
+    'Her boyut kendi görsellerini ve düzenini korur.',
+  ],
+  Recommended: ['Recommended', 'Önerilen'],
+  'Drop or upload a window screenshot. No device frame is needed.': [
+    'Drop or upload a window screenshot. No device frame is needed.',
+    'Bir pencere ekran görüntüsünü sürükle veya yükle. Cihaz çerçevesi gerekmez.',
+  ],
+  'Mac screenshots': ['Mac screenshots', 'Mac ekran görselleri'],
+  'Mac screenshot canvas. Add a window screenshot directly; no device frame is needed.': [
+    'Mac screenshot canvas. Add a window screenshot directly; no device frame is needed.',
+    'Mac görsel tuvali. Pencere ekran görüntüsünü doğrudan ekle; cihaz çerçevesi gerekmez.',
+  ],
   'Left edge': ['Left edge', 'Sol kenar'],
   'Right edge': ['Right edge', 'Sağ kenar'],
   'Top edge': ['Top edge', 'Üst kenar'],

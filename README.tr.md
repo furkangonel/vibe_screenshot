@@ -23,6 +23,8 @@ Android dikey boyutları telefon için **1080 × 1920**, 7 inç tablet için **1
 
 Arayüz dili **Ayarlar → Genel** bölümünden değiştirilir. Tuvaldeki dil seçimi yalnızca görselin önizleme dilini değiştirir.
 
+macOS için **Çıktı → Mac** seçeneğini açıp **2880 × 1800** (önerilen varsayılan), **2560 × 1600**, **1440 × 900** veya **1280 × 800** boyutunu seç. Her boyut gerektiğinde ayrı tuval oluşturur; boyutlar arasında geçerken görseller ve düzen korunur. Pencere ekran görüntüsünü doğrudan sürükle veya yükle; cihaz mockup’ı eklenmez. Tek PNG dışa aktarabilir veya ZIP penceresindeki Mac grubundan birden fazla boyut seçebilirsin.
+
 ## İndir ve kullan
 
 [Releases](https://github.com/furkangonel/vibe_screenshot/releases) sayfasından macOS Apple silicon / Intel için DMG veya ZIP, Windows x64 için EXE, Linux x64 için AppImage indirebilirsin.
